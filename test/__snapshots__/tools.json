@@ -1413,5 +1413,51 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "mixer_get_state",
+    "title": "Get volume and mute",
+    "description": "Get Mopidy's current volume (0-100, linear) and mute state. A value is null when Mopidy cannot report it, usually because no mixer is configured or audio has not started yet.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Volume from 0 to 100 (linear); null when Mopidy cannot report it."
+        },
+        "mute": {
+          "description": "true when muted; null when Mopidy cannot report it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "volume",
+        "mute"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

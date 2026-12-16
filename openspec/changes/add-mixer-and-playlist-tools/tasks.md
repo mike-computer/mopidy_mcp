@@ -32,7 +32,7 @@ Rules for every task:
 
 All tests live in `src/tools/mixer.test.ts`.
 
-- [ ] 2.1 Add `src/tools/mixer.ts` with `mixer_get_state` (D2) and export `mixerTools`; add it to `ALL_TOOLS` in `src/server.ts`. Create `src/tools/mixer.test.ts` with the `unexpectedCalls` `afterEach`. Verify with tests for mixer "Read volume and mute", "Mixer state unknown" (assert no `isError`) and "Mixer state while Mopidy is offline" (fake timers past the 5 s wait).
+- [x] 2.1 Add `src/tools/mixer.ts` with `mixer_get_state` (D2) and export `mixerTools`; add it to `ALL_TOOLS` in `src/server.ts`. Create `src/tools/mixer.test.ts` with the `unexpectedCalls` `afterEach`. Verify with tests for mixer "Read volume and mute", "Mixer state unknown" (assert no `isError`) and "Mixer state while Mopidy is offline" (fake timers past the 5 s wait).
 - [ ] 2.2 Add `mixer_set_state` with absolute `volume` and `mute` (D3 steps 2-3, refinements). Verify with tests for mixer:
   - "Set an absolute volume" (assert the order of `fake.calls`: `set_volume`, then the two reads)
   - "Set volume and unmute together" (`set_volume` before `set_mute`)
