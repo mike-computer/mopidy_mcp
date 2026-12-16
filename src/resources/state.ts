@@ -22,7 +22,7 @@ const playback = defineResource({
   description:
     "Mopidy's playback status: state (playing, paused or stopped), the current track with its tlid, the position and any stream title, the same object playback_get_status returns. positionMs is the position when the resource was read; it keeps advancing during playback without an update notification, so call playback_get_status for the live position.",
   outputSchema: playbackStatusOutput,
-  updatedBy: [],
+  updatedBy: ["seeked"],
   read: ({ client }) => readPlaybackStatus(client),
 });
 

@@ -59,7 +59,7 @@ Rules for every task:
 
 All tests live in `src/resources/updates.test.ts`. A listener registered with `updates.subscribe` stands in for "a client subscribed to" the resources. Delivery to real MCP clients is covered in group 5. Build `ResourceUpdates` from `selectResources(ALL_RESOURCES, config)`.
 
-- [ ] 4.1 Add `src/resources/updates.ts` with `ResourceUpdates` and `UPDATE_WINDOW_MS`: event → URI routing from each resource's `updatedBy`, and the 250 ms coalescing of design D6. For this task, `updatedBy` is set only for `seeked` on playback. Verify with tests for state-resources:
+- [x] 4.1 Add `src/resources/updates.ts` with `ResourceUpdates` and `UPDATE_WINDOW_MS`: event → URI routing from each resource's `updatedBy`, and the 250 ms coalescing of design D6. For this task, `updatedBy` is set only for `seeked` on playback. Verify with tests for state-resources:
   - "A burst of Mopidy events sends one notification per resource": assert the notification time with `Date.now()` under fake timers
   - "Rapid seeks are rate-limited": events at 0, 50, …, 950 ms; notifications at exactly 250, 500, 750 and 1000 ms
   - "Seek notifies only the playback resource"
