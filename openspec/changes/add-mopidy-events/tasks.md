@@ -29,7 +29,7 @@ Rules for every task:
   - `src/tools/playback.test.ts`: "readPlaybackStatus returns the playback_get_status result", where both give the same object for a scripted playing state
   - `src/tools/mixer.test.ts`: "readMixerState returns the mixer_get_state result"
   - every existing playback and mixer test passes unchanged, and `test/tools-snapshot.test.ts` passes without `-u`
-- [ ] 2.2 In `src/tools/tracklist.ts`, move the `tracklist_list` handler body into exported `readTracklistPage(client, { limit, offset })` and export `tracklistPageOutput` and `TRACKLIST_PAGE = { defaultLimit: 50, maxLimit: 200 }`, which `pageInput` now uses. In `src/tools/playlists.ts`, do the same for `playlists_list` with `readPlaylistsPage`, `playlistsPageOutput` and `PLAYLISTS_PAGE` (the renamed `PAGE`). See design D2. This is groundwork, with no spec scenario. Verify with:
+- [x] 2.2 In `src/tools/tracklist.ts`, move the `tracklist_list` handler body into exported `readTracklistPage(client, { limit, offset })` and export `tracklistPageOutput` and `TRACKLIST_PAGE = { defaultLimit: 50, maxLimit: 200 }`, which `pageInput` now uses. In `src/tools/playlists.ts`, do the same for `playlists_list` with `readPlaylistsPage`, `playlistsPageOutput` and `PLAYLISTS_PAGE` (the renamed `PAGE`). See design D2. This is groundwork, with no spec scenario. Verify with:
   - "readTracklistPage returns the tracklist_list result" in `src/tools/tracklist.test.ts`
   - "readPlaylistsPage returns the playlists_list result" in `src/tools/playlists.test.ts`
   - every existing tracklist and playlists test, and the unchanged tools snapshot

@@ -6,7 +6,9 @@ import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import { playlist, tlTrack } from "../../test/helpers/models.js";
 import { loadConfig } from "../config.js";
 import type { TlTrackModel } from "../mopidy/models.js";
+import type { MopidyClient } from "../mopidy/client.js";
 import { createServer } from "../server.js";
+import { readTracklistPage, TRACKLIST_PAGE } from "./tracklist.js";
 
 const URL = "ws://mopidy.test:6680/mopidy/ws";
 const TONE_440 = "file:///music/tone-440.wav";
@@ -14,6 +16,7 @@ const TONE_523 = "file:///music/tone-523.wav";
 const TONE_659 = "file:///music/tone-659.wav";
 
 let fake: FakeMopidy;
+let mopidyClient: MopidyClient;
 
 async function setup(
   argv: string[] = [],
@@ -21,6 +24,7 @@ async function setup(
 ): Promise<Client> {
   const created = createFakeClient({ url: URL, ...options });
   fake = created.fake;
+  mopidyClient = created.client;
   fake.uriSchemes = ["file", "youtube"];
   fake.goOnline();
   return connectClient(
@@ -1126,5 +1130,19 @@ describe("tracklist tool list", () => {
         .map((tool) => tool.name)
         .filter((name) => name.startsWith("tracklist_")),
     ).toEqual(["tracklist_list"]);
+  });
+});
+
+describe("readTracklistPage", () => {
+  it("readTracklistPage returns the tracklist_list result", async () => {
+    const client = await setup();
+    scriptTracklist(entries(120), { currentTlid: 3, version: 9 });
+    const result = await call(client, "tracklist_list");
+    expect(
+      await readTracklistPage(mopidyClient, {
+        limit: TRACKLIST_PAGE.defaultLimit,
+        offset: 0,
+      }),
+    ).toStrictEqual(result.structuredContent);
   });
 });
