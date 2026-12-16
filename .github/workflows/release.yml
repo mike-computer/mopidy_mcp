@@ -1,9 +1,9 @@
 name: Release
 
 # Publishes to npm when a `v*` tag is pushed. The tag must match package.json.
-# Auth: the NPM_TOKEN secret is used only for the very first publish. Once the
-# package has a trusted publisher on npmjs.com, that secret is deleted and npm
-# authenticates with GitHub OIDC (id-token). Provenance is attached either way.
+# Auth: npm trusted publishing only (GitHub OIDC via id-token); no npm token is
+# passed. The package's trusted publisher on npmjs.com is pinned to this file
+# name, so do not rename it. Provenance is attached automatically.
 
 on:
   push:
@@ -57,5 +57,3 @@ jobs:
 
       - name: Publish
         run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
