@@ -77,12 +77,12 @@ The `playback` toolset SHALL contain:
 #### Scenario: Play on an empty tracklist
 - **GIVEN** the tracklist is empty
 - **WHEN** `playback_play` is called without `tlid`
-- **THEN** the result has `isError: true`, says the tracklist is empty and suggests adding tracks, and no play command is sent
+- **THEN** the result has `isError: true`, says the tracklist is empty, suggests `tracklist_add`, and no play command is sent
 
 #### Scenario: Play an unknown tlid
 - **GIVEN** the tracklist has no track with tlid 999
 - **WHEN** `playback_play` is called with `tlid: 999`
-- **THEN** the result has `isError: true`, names tlid 999, says it is not in the tracklist, and no play command is sent
+- **THEN** the result has `isError: true`, names tlid 999, says no tracklist entry matches it, suggests `tracklist_list`, and no play command is sent
 
 ### Requirement: Play waits for playback to start
 After the play command, `playback_play` SHALL re-read the status until playback has started (with `tlid`: that track is current), for at most 3 seconds. If the state is then still not `playing`, it SHALL fail with `isError: true`. If another track plays instead, it SHALL return that status without error.
@@ -157,7 +157,7 @@ When the play command times out or the connection drops while it is pending, `pl
 #### Scenario: Next at the end of the tracklist with repeat off
 - **GIVEN** Mopidy is playing the last track and reports no next track
 - **WHEN** `playback_next` is called
-- **THEN** the result has `isError: true`, says there is no next track because repeat is off, suggests `playback_stop` or `playback_play` with a tlid, and no next command is sent
+- **THEN** the result has `isError: true`, says there is no next track because repeat is off, suggests `tracklist_set_options`, `playback_play` with a tlid or `playback_stop`, and no next command is sent
 
 #### Scenario: Next at the end of the tracklist with repeat on
 - **GIVEN** Mopidy is playing the last track, tlid 11, and reports the first track, tlid 7, as the next track

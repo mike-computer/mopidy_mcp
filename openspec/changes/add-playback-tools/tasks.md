@@ -7,21 +7,24 @@ Rules for every task:
   - Tests use `FakeMopidy` through a real `MopidyClient` (`createFakeClient` in `test/helpers/fake-client.ts`).
   - Tool tests call the tools through an in-memory MCP client (`connectClient` in `test/helpers/connect.ts`) against `createServer`.
   - Waits and timeouts use `vi.useFakeTimers()` with `vi.advanceTimersByTimeAsync()`.
-- Shared files and helper names are fixed by `add-library-tools` design.md S1-S7 and by this change's design.md, sections D10 and "Additions to the shared conventions". Do not create parallel helpers.
+- Shared files and helper names are fixed by `add-library-tools` design.md S1-S7, by `add-tracklist-tools` design.md D10, and by this change's design.md, sections D10 and "Additions to the shared conventions". Extend the shared files and do not create parallel helpers.
 - Mopidy result shapes come from design.md Context, not from the mopidy.js types.
 
 ## 1. Groundwork on the shared layer
 
-- [ ] 1.1 Confirm the prerequisite: `add-library-tools` is merged into `main`, and this branch is rebased onto it. Verify that `src/mopidy/models.ts`, `controller()` in `src/mopidy/lib.ts`, `src/tools/format.ts` (`formatTlTrack`, `tlTrackOutput`), `src/tools/pagination.ts`, `MopidyUnsupportedError` and `respond` / `unexpectedCalls` on `test/helpers/fake-mopidy.ts` exist with the names that S1-S7 give. If any differs, stop and update design.md before continuing. Also check whether `add-tracklist-tools` has already created `src/mopidy/tracklist.ts` or `fake.tracklist`. If it has, tasks 1.3 and 1.4 only add the missing methods (design.md D10).
+- [ ] 1.1 Confirm the prerequisites: `add-library-tools` and `add-tracklist-tools` are both merged into `main`, and this branch is rebased onto it. Verify that these exist with the names their designs give; if any differs, stop and update design.md before continuing:
+  - from library S1-S7: `src/mopidy/models.ts`, `controller()` in `src/mopidy/lib.ts`, `formatTlTrack` / `tlTrackOutput` in `src/tools/format.ts`, `pageInput` / `paginate` in `src/tools/pagination.ts`, `MopidyUnsupportedError`, and `respond` / `unexpectedCalls` on `test/helpers/fake-mopidy.ts`
+  - from tracklist D10: `MopidyNotInTracklistError`, `tracklistApi` with `getLength()` and `index(tlid?)`, `playbackApi` with `getCurrentTlid()`, and the fake's `tracklist` and `playback` objects
+  - the tool names `tracklist_add`, `tracklist_list` and `tracklist_set_options`
 - [ ] 1.2 Add `MopidyStateError(operation, reason, nextStep)` to `src/mopidy/errors.ts` (design.md D11). Verify with a test in `src/mopidy/errors.test.ts` that `toErrorResult(new MopidyStateError("play", "the tracklist is empty", "Add tracks first."))` gives `isError: true` with the text `Cannot play: the tracklist is empty. Add tracks first.`, and that it is an instance of `MopidyError`.
-- [ ] 1.3 Extend `test/helpers/fake-mopidy.ts` per "Additions to the shared conventions" (S7): `playback` (10 methods), `tracklist` (4 methods) and `history` (`getHistory`) objects. Each method routes through `invoke` under its Mopidy name and records its params. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
+- [ ] 1.3 Extend `test/helpers/fake-mopidy.ts` per "Additions to the shared conventions" (S7): add 10 methods to the existing `playback` object and `getNextTlid` / `getPreviousTlid` to the existing `tracklist` object, and add a new `history` object (`getHistory`). Each method routes through `invoke` under its Mopidy name and records its params. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - `fake.playback.seek({ time_position: 1000 })` returns the scripted answer and is recorded in `calls` as `{ method: "core.playback.seek", params: { time_position: 1000 } }`
   - an unscripted `core.history.get_history` lands in `unexpectedCalls`
   - `hangNext` applies to `fake.playback.play`
-- [ ] 1.4 Add `PlaybackStateModel` and `HistoryEntryModel` to `src/mopidy/models.ts`. Add `src/mopidy/playback.ts` (`playbackApi`), `src/mopidy/history.ts` (`historyApi`) and `src/mopidy/tracklist.ts` (`tracklistApi`, `TracklistCriteria`), as design.md D10 lists. Verify with `src/mopidy/playback.test.ts`, `src/mopidy/history.test.ts` and `src/mopidy/tracklist.test.ts`, which check the Mopidy method name and params the fake records for every façade method:
+- [ ] 1.4 Add `PlaybackStateModel` and `HistoryEntryModel` to `src/mopidy/models.ts`. Extend `playbackApi` in `src/mopidy/playback.ts` and `tracklistApi` in `src/mopidy/tracklist.ts`, and add `src/mopidy/history.ts` (`historyApi`), as design.md D10 lists. Existing methods stay unchanged. Verify with new cases in the existing `src/mopidy/playback.test.ts` and `src/mopidy/tracklist.test.ts`, and with a new `src/mopidy/history.test.ts`. They check the Mopidy method name and params the fake records for every added façade method:
   - `play()` sends `{}`, and `play(6)` sends `{ tlid: 6 }`
   - `seek(10000)` sends `{ time_position: 10000 }`
-  - `filter({ tlid: [999] })` sends `{ criteria: { tlid: [999] } }`
+  - `getNextTlid()` and `getPreviousTlid()` send `core.tracklist.get_next_tlid` / `get_previous_tlid` without params
   - `getHistory()` passes the `[timestamp, Ref]` tuples through unchanged
 
   `pnpm depcruise` must pass (only `src/mopidy/**` imports `mopidy`).
@@ -41,7 +44,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 - [ ] 2.3 Add the `tlid` path of `playback_play` and the outcomes after the wait (D3, D4, errors E2 and E3). Verify with tests for:
   - "Play a track by tlid"
   - "Invalid tlid is rejected before Mopidy is called": `calls` stays empty
-  - "Play an unknown tlid": `core.tracklist.filter` answers `[]` and no play command is sent
+  - "Play an unknown tlid": `core.tracklist.index` with `{ tlid: 999 }` answers `null`, the message contains `tlid 999` and `tracklist_list`, and no play command is sent
   - "Play waits for a slow stream to start": the status answers change on the third read, and the timers advance by 500 ms
   - "Play that does not start playback": timers advanced by 3000 ms, then `isError` naming `playback_get_status`
   - "Play skips an unplayable track"
@@ -73,7 +76,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 - [ ] 4.1 Update `README.md`: the status line, and the Tools table with one row per playback tool (toolset `playback`, read-only `yes` only for `playback_get_status` and `playback_get_history`, one-line description each). Verify that `pnpm check` passes, including `test/docs.test.ts`.
 - [ ] 4.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without recorded results. It is not part of `pnpm check`. Other agents may share the server: note the tracklist and state before starting, keep mutations short, and restore them at the end.
   1. Run `docker compose -f dev/mopidy/compose.yaml up -d --build`, then `pnpm inspect`.
-  2. If no tracklist tool is merged yet, set up the tracklist over JSON-RPC: `curl -s localhost:6680/mopidy/rpc -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"core.tracklist.add","params":{"uris":["file:///music/tone-440.wav","file:///music/tone-523.wav"]}}'`. Record the returned tlids.
+  2. Set up the tracklist with `tracklist_add`, or over JSON-RPC: `curl -s localhost:6680/mopidy/rpc -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"core.tracklist.add","params":{"uris":["file:///music/tone-440.wav","file:///music/tone-523.wav"]}}'`. Record the returned tlids.
   3. Call these tools in order and record each result:
      - `playback_get_status`
      - `playback_play` (expect `playing`, first tlid)
@@ -87,8 +90,8 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
      - `playback_stop` (expect `stopped`, track still selected), then `playback_seek` with `positionMs: 1000` (expect the stopped error)
      - `playback_pause` (expect the stopped error)
      - `playback_get_history` with `limit: 3`
-  4. Add one YouTube video from `library_search` over JSON-RPC, call `playback_play` with its tlid, and record how long it takes and that the result is `playing` (D4). Then call `playback_stop`.
-  5. Restore the state: `core.tracklist.remove` with the tlids you added, and check that the state is `stopped`.
+  4. Add one YouTube video from `library_search` with `tracklist_add`, call `playback_play` with its tlid, and record how long it takes and that the result is `playing` (D4). Then call `playback_stop`.
+  5. Restore the state: `core.tracklist.remove` with `{"criteria":{"tlid":[<the tlids you added>]}}`, and check that the state is `stopped`. **Never send an empty `tlid` list**: Mopidy 4.0.5 then deletes every other entry of the whole tracklist (`add-tracklist-tools` design.md R6). Use `tracklist_remove` instead if it is available.
 
   Record each call and its result in the PR description.
 - [ ] 4.3 Run `openspec validate add-playback-tools --strict` and `pnpm check`. Verify that both pass, and paste their output into the PR description.
@@ -96,4 +99,4 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 ## Workflow follow-up
 
 - Review the diff against the specs (`/code-review` or the code-reviewer subagent), then `openspec verify` if available.
-- Archive with `openspec archive add-playback-tools` after review, and after `add-library-tools` has been archived, so the main `server-runtime` spec already holds the conventions this change relies on.
+- Archive with `openspec archive add-playback-tools` after review, and after `add-library-tools` and `add-tracklist-tools` have been archived, so the main specs already hold the conventions and tools this change relies on.

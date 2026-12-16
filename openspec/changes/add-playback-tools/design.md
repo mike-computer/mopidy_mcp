@@ -4,7 +4,7 @@
 
 Motivation is in proposal.md (Why). Behaviour is in `specs/playback/spec.md`. This document covers how.
 
-**Prerequisite.** `add-library-tools` must be merged first. This design cites its "Shared conventions for later capabilities" by number (S1-S7, in `openspec/changes/add-library-tools/design.md` until archived) and reuses them unchanged:
+**Prerequisites.** `add-library-tools` and `add-tracklist-tools` must both be merged first (Wave 2 order: tracklist, then playback). This design cites the library change's "Shared conventions for later capabilities" by number (S1-S7, in `openspec/changes/add-library-tools/design.md` until archived) and reuses them unchanged:
 
 - S1: wire models in `src/mopidy/models.ts`: `TrackModel`, `TlTrackModel`, `RefModel`
 - S2: one façade per controller built on `controller(mopidy, key)` from `src/mopidy/lib.ts`
@@ -12,6 +12,15 @@ Motivation is in proposal.md (Why). Behaviour is in `specs/playback/spec.md`. Th
 - S4: `pageInput`, `pageOutput`, `paginate` in `src/tools/pagination.ts`
 - S6: `MopidyUnsupportedError` in `src/mopidy/errors.ts`, plus the `MopidyServerError` detail from D8 of that change
 - S7: `respond`, `calls`, `unexpectedCalls`, `failNext`, `hangNext`, `goOffline` on `test/helpers/fake-mopidy.ts`
+
+From `add-tracklist-tools` (its design.md D10, "Shared pieces this change adds") it reuses, unchanged:
+
+- `MopidyNotInTracklistError(items)` in `src/mopidy/errors.ts`. Message: "No tracklist entry matches tlid <n>. It may already have been removed, by you or another client. Call tracklist_list for the current entries."
+- `tracklistApi(mopidy)` in `src/mopidy/tracklist.ts`, with `getLength()` and `index(tlid?)` (`number | null`). This change adds two methods (D10).
+- `playbackApi(mopidy)` in `src/mopidy/playback.ts`, which that change creates with `getCurrentTlid()`. This change adds the playback methods (D10).
+- The fake's `tracklist` and `playback` objects in `test/helpers/fake-mopidy.ts`, which this change extends.
+- `pageNextOffset` in `src/tools/pagination.ts`, used indirectly through `paginate`.
+- The tool names `tracklist_add`, `tracklist_list` and `tracklist_set_options`, which error messages and descriptions here name.
 
 From `add-server-bootstrap` it reuses:
 
@@ -45,11 +54,13 @@ S5 (URI helpers) is not needed, because no playback tool takes a URI.
 | `core.history.get_history` | none | `[[timestampMs, Ref], ...]`, newest first |
 | `core.history.get_length` | none | integer |
 | `core.tracklist.get_length` | none | integer |
-| `core.tracklist.filter` | `criteria` (required) | `TlTrack[]`; `{tlid: [999]}` gives `[]` |
+| `core.tracklist.index` | `tl_track` = null, `tlid` = null | integer or `null`; `{tlid: 9999}` gives `null`, `{tlid: 7}` gave `0` |
 | `core.tracklist.get_next_tlid` | none | integer or `null` |
 | `core.tracklist.get_previous_tlid` | none | integer or `null` |
 
 Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d.ts`. Params given as an object become keyword arguments, and `{}` means "all defaults" (`_exts/http/jsonrpc.py`; checked with `core.playback.stop` and `{}`). An unexpected keyword is `-32602 Invalid params`.
+
+**Shared-server interference.** The dev server was shared with the tracklist spec-writer during these probes. It removed the playing track once and re-added it with a new tlid, without restarting playback. Every observation below that was made in that window (seek past the end, seek while stopped, `next` and `previous` at the ends) was therefore repeated later. During the repeat, `core.tracklist.get_version` stayed the same before and after every step (22, then 24), which shows that no other client touched the tracklist. The repeat runs are the ones reported. No probe here ever called `tracklist.remove` with an empty tlid list, which Mopidy 4.0.5 mishandles (`add-tracklist-tools` design.md R6).
 
 **Observed behaviour.** These come from real calls on `file:///music` tones and `youtube:video:RUMRPiddoYM`, and from `mopidy/core/_playback.py`, `_history.py`, `_tracklist.py` and `_actor.py` in the container. Every surprising result was re-checked once.
 
@@ -74,16 +85,19 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
 - **`stop`**: sets `stopped`. The current track stays selected (`get_current_tlid` still 6) and the position reads 0.
 - **`seek`**
   - Empty tracklist: `false`.
-  - Stopped with tracks present: Mopidy calls `play()` first, so playback starts. The call returns `false`, yet the pending position is applied (5329 ms right after).
+  - While stopped, Mopidy calls `play()` first, and the outcome depends on whether a track is selected (re-checked in a clean run, and matching `seek` / `_change` in `_playback.py`):
+    - **No current track, tracks present**: playback of the first track starts at the target position. The call returns `false` (5329 ms right after).
+    - **A track selected (after `stop`)**: the call returns `true`, but the state stays `stopped` and `get_time_position` reads the target (5000). The next `play` starts from there (5641 ms 0.5 s after `play`).
+    - The target stays as a hidden pending position until a track actually starts. In one run, after the tracks were removed, `get_time_position` still read 5000 with no current track. The next `play` of an unrelated track (tlid 7) started at 5634 ms instead of 0. Playing and stopping a track cleared it again.
   - Within the track: `true`. While paused: `true`, the position reads the target (12000), and the state stays `paused`.
-  - Beyond the length (999999 on a 30 s track): Mopidy calls `next()` and returns `true`. The next track started at 311 ms.
+  - Beyond the length (999999 on a 30 s track): Mopidy calls `next()` and returns `true`. The next track started (311 ms, and 442 ms in the clean re-run).
   - Track with `length: null`: `false` (source: `seek` returns `False` when `track.length is None`).
   - A negative position is clamped to 0, and a float or string is a `ValidationError`.
 - **`next` / `previous`**
   - Keep the state: playing stays playing, paused stays paused at 0, stopped stays stopped but the selected track changes.
   - With no current track, `next` and `previous` do nothing.
-  - `next` at the last track with repeat off: stops and clears the current track (`get_current_tlid` is `null`).
-  - `previous` at the first track with repeat off: the same.
+  - `next` at the last track with repeat off: stops and clears the current track (`get_current_tlid` is `null`, position 0). This was re-checked in the clean run (tlid 16, the last of `[7, 15, 16]`).
+  - `previous` at the first track with repeat off: the same. Re-checked on tlid 7 at position 0.
   - With repeat on, `get_next_tlid` at the last track gives the first track, and `next` wraps to it. `get_previous_tlid` gives the current track, and `previous` restarts it (1368 then 325 ms).
   - `get_previous_tlid` returns the current track whenever repeat, random or consume is on (`previous_track` in `_tracklist.py`).
   - With no current track, `get_next_tlid` returns the first tlid although `next()` does nothing.
@@ -102,7 +116,6 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
   - `_createApi` (`node_modules/mopidy/src/mopidy.js`) builds `mopidy.playback.*`, `mopidy.tracklist.*` and `mopidy.history.*` from `core.describe`, with the method names in camelCase. It sends a single object argument as JSON-RPC `params` unchanged, and no `params` for zero arguments.
   - The `.d.ts` is Mopidy 3.0.2:
     - `play({ track?, tlid? })`
-    - `filter({ criteria: { [key]: string[] } })`, though `tlid` values are numbers
     - `getHistory(): Promise<{ [index: string]: Ref[] }>`, though the real value is `[number, Ref][]`
     - `getTimePosition(): Promise<number | null>`
     - no `getCurrentTlid`
@@ -143,7 +156,8 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
 | `playback.set_state` | not exposed: Mopidy's docstring calls it an internal API for Mopidy and extension tests. It "only maintains core's playback state ... It has no effect on the underlying backend or audio layers". Exposing it would let an agent claim `playing` while nothing plays, and play / pause / stop cover every legitimate transition |
 | `history.get_history` | exposed via `playback_get_history` |
 | `history.get_length` | not exposed: equals `total` of `playback_get_history` |
-| `tracklist.get_length`, `tracklist.filter`, `tracklist.get_next_tlid`, `tracklist.get_previous_tlid` | used internally for preconditions (D3, D6). Exposing them is `add-tracklist-tools`' job |
+| `tracklist.get_length`, `tracklist.index` | used internally for the `playback_play` preconditions (D3), through the tracklist façade from `add-tracklist-tools` |
+| `tracklist.get_next_tlid`, `tracklist.get_previous_tlid` | used internally for the `playback_next` / `playback_previous` preconditions (D6). `add-tracklist-tools` D1 leaves both to the playback tools, and this change adds them to its façade |
 
 **Eight tools, not fewer.** A single `playback_control({ action })` tool was considered and rejected. Its annotations would have to be the weakest of all actions (`idempotentHint: false` for pause and stop too), its description would mix seven behaviours, and its errors would depend on the action. Separate verbs are what an agent maps "pause the music" to.
 
@@ -164,14 +178,14 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
 
 ### D3. `playback_play`
 
-- **Input**: `tlid`, optional `z.number().int().min(1)`. "Tracklist ID (tlid) of the track to play from its start, as shown by playback_get_status or the tracklist. Omit to resume when paused, or to start the current track (or the first one) when stopped."
+- **Input**: `tlid`, optional `z.number().int().min(1)`. "Tracklist ID (tlid) of the track to play from its start, as shown by tracklist_add, tracklist_list or playback_get_status. Omit to resume when paused, or to start the current track (or the first one) when stopped."
 - **Without `tlid`**:
   1. One `client.call` runs `Promise.all([playback.getState(), tracklist.getLength()])`.
   2. If the length is 0, throw `MopidyStateError` E1 (D11). This is checked before the state, so a phantom `paused` state on an empty tracklist also gets E1.
   3. If the state is `playing`, return `readStatus` with no play command. This avoids Mopidy's restart (Context) and makes the call idempotent in the common case.
   4. Otherwise `playback.play()` (sent as `{}`), then wait for the start (D4) until `state === "playing"`.
 - **With `tlid`**:
-  1. `tracklist.filter({ tlid: [tlid] })`. If it is empty, throw E2. Without this check Mopidy would play a different track (Context).
+  1. `tracklistApi.index(tlid)`, which sends `{ tlid }`. If it is `null`, throw `MopidyNotInTracklistError([tlid])` (E2). Without this check Mopidy would play a different track (Context). `index` is used rather than `filter`, because the tracklist façade already has it and it returns one number instead of the entry.
   2. `playback.play(tlid)` (sent as `{ tlid }`). This restarts the track if it is already playing, which is the documented meaning of "play this track".
   3. Wait (D4) until `state === "playing" && track?.tlid === tlid`.
 - **After the wait** (D4 returns `{ status, done }`):
@@ -179,7 +193,7 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
   - Not done, but `status.state === "playing"`: return `status`. Mopidy skipped an unplayable track, or a slow stream is still loading while the previous track plays. The description tells the agent to compare `track.tlid`.
   - Not done, and not playing: throw E3.
 - **Hints**: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`. With `tlid`, a second call restarts the track.
-- **Description** (draft): "Start or resume playback of the tracklist. With tlid, play that tracklist track from its start. Without tlid, resume if paused, start the current or first track if stopped, and do nothing if already playing. Returns the playback status afterwards. Tracks must be in the tracklist first. If a track cannot be played, Mopidy skips ahead to the next playable one, so check track.tlid in the result. Streams can take several seconds to start."
+- **Description** (draft): "Start or resume playback of the tracklist. With tlid, play that tracklist track from its start. Without tlid, resume if paused, start the current or first track if stopped, and do nothing if already playing. Returns the playback status afterwards. Tracks must be in the tracklist first (tracklist_add returns their tlids). If a track cannot be played, Mopidy skips ahead to the next playable one, so check track.tlid in the result. Streams can take several seconds to start."
 
 ### D4. Waiting for a started or changed track
 
@@ -224,7 +238,7 @@ Errors from a read propagate.
 - **Repeat, random and consume** need no special code. Mopidy's `get_next_tlid` / `get_previous_tlid` already apply them: with repeat on, next wraps and previous returns the current track, which restarts it. The tool trusts those answers.
 - **Alternative considered: let next/previous run off the end as Mopidy does.** Rejected for the silent clearing of the current track. An agent that wants to stop says so with `playback_stop`.
 - **Descriptions** (draft):
-  - "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the tracklist's repeat and random options. Fails instead of stopping when the current track is the last one and repeat is off."
+  - "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off."
   - "Go back to the previous track in the tracklist, keeping the playing, paused or stopped state. With repeat, random or consume on, Mopidy restarts the current track instead. Fails at the first track when those options are off; use playback_seek with positionMs 0 to restart the track."
 
 ### D7. `playback_seek`
@@ -233,7 +247,8 @@ Errors from a read propagate.
 - **Hints**: not read-only, non-destructive, idempotent.
 - **Steps**:
   1. One `client.call` runs `Promise.all([getState(), getCurrentTlTrack()])`.
-  2. If the state is `stopped` or the TlTrack is null, throw E8. Mopidy would start playback (Context).
+  2. If the state is `stopped` or the TlTrack is null, throw E8. Mopidy would either start playback, or return `true` while leaving a hidden pending position that the next play of any track starts from (Context).
+  - **Alternative considered: allow seek while stopped as "cue the start position"** (the selected-track case). Rejected: the outcome depends on whether a track is selected, the stuck position leaks into unrelated later plays, and `playback_play` followed by `playback_seek` does the same thing reliably.
   3. If `track.length` is null or `<= 0`, throw U1. Mopidy returns false for null. For a length of 0, as YouTube placeholders have, Mopidy would treat any position above 0 as past the end and skip to the next track.
   4. If `positionMs > length`, throw E9. Mopidy would skip to the next track and report success (Context). `positionMs === length` is allowed and ends the track normally.
   5. Send `seek({ time_position: positionMs })`. If it returns false, throw U2.
@@ -264,9 +279,11 @@ Errors from a read propagate.
 - **Consume mode caveat**: with consume on, Mopidy removes a track from the tracklist once it has been played (`_mark_played`), so `next`, `previous` and `play` can shrink the tracklist. That removal is the effect of a mode the user turned on in the tracklist options, which `add-tracklist-tools` owns and annotates. Marking skip as destructive would make hosts ask for confirmation on every "next song".
 - **`idempotentHint`**: true for `pause`, `stop` and `seek` (repeating gives the same state). False for `play` (restart with `tlid`), `next` and `previous`.
 
-### D10. Façades (S2) and the shared tracklist façade
+### D10. Façades (S2): extending the tracklist change's files
 
-- **`src/mopidy/playback.ts`**: `playbackApi(mopidy)`, built on `controller(mopidy, "playback")`:
+`add-tracklist-tools` merges first and creates `src/mopidy/playback.ts` (with `getCurrentTlid`), `src/mopidy/tracklist.ts` and the fake's `tracklist` and `playback` objects (its D10). This change **extends** those files. It does not create them, and it does not rename or change the signature of any method they already have.
+
+- **`src/mopidy/playback.ts`**: added to `playbackApi(mopidy)`, which is built on `controller(mopidy, "playback")`:
   - `play(tlid?: number): Promise<void>` sends `{ tlid }` or `{}`.
   - `pause()`, `stop()`, `next()` and `previous()` return `Promise<void>`.
   - `seek(positionMs: number): Promise<boolean>` sends `{ time_position }`.
@@ -274,34 +291,39 @@ Errors from a read propagate.
   - `getCurrentTlTrack(): Promise<TlTrackModel | null>`.
   - `getTimePosition(): Promise<number | null>`.
   - `getStreamTitle(): Promise<string | null>`.
-  - `resume`, `set_state` and the other getters are not in the façade, because no tool uses them (D1).
-- **`src/mopidy/history.ts`**: `historyApi(mopidy).getHistory(): Promise<HistoryEntryModel[]>`.
-- **`src/mopidy/tracklist.ts`**: `tracklistApi(mopidy)` with only:
-  - `getLength(): Promise<number>`
-  - `filter(criteria: TracklistCriteria): Promise<TlTrackModel[]>`, sending `{ criteria }`. `TracklistCriteria` is `{ tlid?: number[]; uri?: string[] }`, exported from the same file.
+  - The existing `getCurrentTlid()` stays as it is. The playback tools do not need it, because they read `getCurrentTlTrack()`, which carries the tlid and the track in one request.
+  - `resume`, `set_state` and the other getters are not added, because no tool uses them (D1).
+- **`src/mopidy/tracklist.ts`**: added to `tracklistApi(mopidy)`:
   - `getNextTlid(): Promise<number | null>`
   - `getPreviousTlid(): Promise<number | null>`
-- **Shared file rule**: `add-tracklist-tools` (speccing in parallel) owns this controller and will extend the same file. Whichever change is implemented first creates `src/mopidy/tracklist.ts`. The other adds only its missing methods and keeps these four names and signatures, so neither change renames the other's methods. `fake.tracklist` (S7) follows the same rule. Flagged for the lead.
-- **Why façades rather than `mopidy.playback` in the tool**: the reasons are those of `add-library-tools` D9. The mopidy.js types are wrong for Mopidy 4 here too (`play`'s `track` param, string criteria, the history shape), and the casts stay in `src/mopidy/`.
+
+  The playback tools also call the existing `getLength()` and `index(tlid)`.
+- **`src/mopidy/history.ts`** (new): `historyApi(mopidy).getHistory(): Promise<HistoryEntryModel[]>`.
+- **Why façades rather than `mopidy.playback` in the tool**: the reasons are those of `add-library-tools` D9. The mopidy.js types are wrong for Mopidy 4 here too (`play`'s `track` param, the history shape), and the casts stay in `src/mopidy/`.
+- **If the merge order changes** and this change is implemented before `add-tracklist-tools`: create the files with exactly the methods above plus the tracklist change's `getCurrentTlid`, `getLength` and `index` signatures from its D10, so that change can extend them. Flagged for the lead.
 
 ### D11. Errors
+
+**Reused, from `add-tracklist-tools`: `MopidyNotInTracklistError([tlid])`** (E2) for `playback_play` with a tlid that `index` does not find. Its message names `tlid <n>`, says the entry may already have been removed, and points to `tracklist_list`, which is exactly the next step.
 
 **New: `MopidyStateError(operation: string, reason: string, nextStep: string)`** in `src/mopidy/errors.ts`, extending `MopidyError`, so `registry.ts` maps it with no change.
 
 - Message: `Cannot <operation>: <reason>. <nextStep>`.
-- It is for requests that Mopidy is reachable for, but that the current playback or tracklist state does not allow.
-- **Why not `MopidyUnsupportedError`**: S6 restricts that class to "no backend in scope supports this". "The tracklist is empty" is not a backend limitation, and its message begins "Mopidy cannot ...", which would blame Mopidy. Flagged for the lead: `add-tracklist-tools` may reuse it, for example for unknown tlids in remove or move.
+- It is for requests that Mopidy is reachable for, but that the current playback state does not allow (stopped, nothing selected, at the end of the tracklist, position past the duration, not started).
+- **Why not `MopidyUnsupportedError`** (library S6): that class is restricted to "no backend in scope supports this". "Playback is stopped" is not a backend limitation, and its message begins "Mopidy cannot ...", which would blame Mopidy.
+- **Why not the tracklist change's `MopidyTracklistRangeError(problem, length)`**: it describes positions in the tracklist, and its message ends "Nothing was changed. Call tracklist_list for the current positions" or "Add tracks with tracklist_add first". That fits E1 (empty tracklist) but none of E3-E9, and a playback toolset with two error styles for its preconditions reads inconsistently.
+  - **Alternative considered**: E1 as `MopidyTracklistRangeError("Nothing to play", 0)`, giving "Nothing to play: the tracklist is empty. Add tracks with tracklist_add first.". Rejected in favour of one class for all playback preconditions. Flagged for the lead, who may prefer the reuse; switching E1 changes no scenario.
 
-Messages. Tool names come from this change or from `library_search`. Tracklist tools are named generically, because their names are not fixed yet:
+Messages. Tool names come from this change, `add-library-tools` (`library_search`) and `add-tracklist-tools` (`tracklist_add`, `tracklist_list`, `tracklist_set_options`):
 
 | Id | Class | operation | reason | nextStep |
 |---|---|---|---|---|
-| E1 | State | `play` | `the tracklist is empty` | `Add tracks to the tracklist first (for example URIs from library_search), then call playback_play again.` |
-| E2 | State | `play tlid <n>` | `no track with this tlid is in the tracklist` | `Tlids change when tracks are removed and added again; get the current tlids from the tracklist or playback_get_status, then retry.` |
+| E1 | State | `play` | `the tracklist is empty` | `Add tracks with tracklist_add (for example URIs from library_search), then call playback_play again.` |
+| E2 | NotInTracklist | (fixed message of `MopidyNotInTracklistError([tlid])`) | | |
 | E3 | State | `start playback` | `Mopidy is still <state> 3 s after the play command; the track may be unplayable on its backend, or still buffering` | `Call playback_get_status in a few seconds; if it is still not playing, check the Mopidy log or play another track.` |
 | E4 | State | `pause` | `playback is stopped` | `Start playback with playback_play first.` |
 | E5 | State | `skip to the next track` / `go back to the previous track` | `no track is playing, paused or selected` | `Start playback with playback_play first.` |
-| E6 | State | `skip to the next track` | `there is no next track, because the current track is the last one to play and repeat is off` | `Turn on repeat in the tracklist options, play a specific track with playback_play and its tlid, or stop with playback_stop.` |
+| E6 | State | `skip to the next track` | `there is no next track, because the current track is the last one to play and repeat is off` | `Turn on repeat with tracklist_set_options, play a specific track with playback_play and its tlid, or stop with playback_stop.` |
 | E7 | State | `go back to the previous track` | `there is no previous track, because the current track is the first one and repeat, random and consume are off` | `Use playback_seek with positionMs 0 to restart the current track, or playback_play with a tlid.` |
 | E8 | State | `seek` | `no track is playing or paused` | `Start playback with playback_play, then seek.` |
 | E9 | State | `seek to <positionMs> ms` | `the current track is <length> ms long` | `Pass a positionMs from 0 to <length>, or use playback_next to skip the track.` |
@@ -309,7 +331,7 @@ Messages. Tool names come from this change or from `library_search`. Tracklist t
 | U2 | Unsupported | `seek in <uri>` | `its backend reported that the seek failed` | `Retry once; if it fails again, restart the track with playback_play and its tlid.` |
 | U3 | Unsupported | `pause <uri>` | `its backend did not pause it (playback is still <state>)` | `Use playback_stop instead.` |
 
-Tests assert the phrases the scenarios name ("tracklist is empty", "999", "not in the tracklist", "playback_stop", ...), not whole strings.
+Tests assert the phrases the scenarios name ("tracklist is empty", "tracklist_add", "tlid 999", "tracklist_list", "playback_stop", ...), not whole strings.
 
 ### D12. No new dependency, no registry change
 
@@ -317,19 +339,20 @@ The wait in D4 is a `setTimeout` loop, and pagination and formatting are S3/S4. 
 
 ## Additions to the shared conventions (flag for the lead)
 
-These extend the S-files of `add-library-tools` instead of creating parallel ones:
+These extend the files of `add-library-tools` (S-numbers) and `add-tracklist-tools` (D10) instead of creating parallel ones:
 
 - **S1 `src/mopidy/models.ts`**:
   - `PlaybackStateModel = "playing" | "paused" | "stopped"`
   - `HistoryEntryModel = readonly [timestampMs: number, ref: RefModel]`
 - **S2**:
-  - `src/mopidy/playback.ts` and `src/mopidy/history.ts`
-  - `src/mopidy/tracklist.ts` with `getLength`, `filter`, `getNextTlid` and `getPreviousTlid`, shared with `add-tracklist-tools` (D10)
-- **S6 `src/mopidy/errors.ts`**: `MopidyStateError` (D11).
+  - playback methods added to `src/mopidy/playback.ts`
+  - `getNextTlid` and `getPreviousTlid` added to `src/mopidy/tracklist.ts`
+  - new `src/mopidy/history.ts` (D10)
+- **S6 `src/mopidy/errors.ts`**: `MopidyStateError` (D11). `add-tracklist-tools` does not need it. A later change with state preconditions (for example a mixer that is muted) may reuse it.
 - **S7 `test/helpers/fake-mopidy.ts`**:
-  - `fake.playback` with `play`, `pause`, `stop`, `next`, `previous`, `seek`, `getState`, `getCurrentTlTrack`, `getTimePosition`, `getStreamTitle`
-  - `fake.tracklist` with `getLength`, `filter`, `getNextTlid`, `getPreviousTlid`
-  - `fake.history` with `getHistory`
+  - added to the existing `fake.playback`: `play`, `pause`, `stop`, `next`, `previous`, `seek`, `getState`, `getCurrentTlTrack`, `getTimePosition`, `getStreamTitle`
+  - added to the existing `fake.tracklist`: `getNextTlid`, `getPreviousTlid`. `getLength` and `index` are already there.
+  - new `fake.history` with `getHistory`
 
   Each method routes through `invoke` under its Mopidy name (`core.playback.play`, ...) and records its params, so scripting and `unexpectedCalls` work as S7 describes.
 - **Test helper** (local to `src/tools/playback.test.ts`): `scriptStatus(fake, { state, tlTrack, positionMs, streamTitle })` scripts the four status reads. An answer may be a function, so a test can change the status between polls.
@@ -344,7 +367,7 @@ Rows P1-P4 reuse the bootstrap client behaviour, as `add-library-tools` L1-L4 do
 | P2 | Reconnect during a call | Connection back within 5 s: the call proceeds. Socket closes while a command is pending: "connection lost, outcome unknown", with no resend (`play`, `next` and `previous` are not idempotent). The message tells the agent to check the state, which `playback_get_status` does |
 | P3 | Call timeout | `isError` timeout after `callTimeoutMs` with "may still have been applied". YouTube `play` blocked for 9.5 s on the dev server, under the 15 s default. With a lower `--call-timeout-ms`, slow starts time out but still start |
 | P4 | Mopidy JSON-RPC error | `isError` `MopidyServerError` with type and detail (`add-library-tools` D8). Zod rules out the known `ValidationError`s (`tlid` < 1, non-integer `time_position`) |
-| P5 | Unknown URI | Not applicable: no playback tool takes a URI. The counterpart is an unknown tlid: E2, with no play command sent |
+| P5 | Unknown URI | Not applicable: no playback tool takes a URI. The counterpart is an unknown tlid: `MopidyNotInTracklistError` (E2), with no play command sent |
 | P6 | Backend does not support the operation | Seek in a track without a known duration (live stream, `length: 0` placeholder): U1. Backend reports seek failure: U2. Backend does not pause: U3. Track cannot be played: Mopidy skips to the next playable track (the result shows it), or nothing starts (E3 after 3 s) |
 | P7 | Empty tracklist | `play`: E1. `next` / `previous`: E5 (nothing is current). `seek`: E8. `pause`: E4 (state is `stopped`). `stop` and `get_status`: normal results |
 | P8 | Nothing playing (stopped) | `pause`: E4. `seek`: E8, because Mopidy would otherwise start playback. `next` / `previous`: allowed when a track is selected (the state stays `stopped`), E5 when none is |
@@ -365,7 +388,8 @@ Rows P1-P4 reuse the bootstrap client behaviour, as `add-library-tools` L1-L4 do
 - **[Next/previous refuse at the ends]** An agent that relied on "next at the end stops playback" gets an error that names `playback_stop`. This is deliberate (D6).
 - **[History is global and unbounded]** It covers every client of the Mopidy server since it started, which the description says. Pagination bounds each result. The full list (500 entries persisted at most, unbounded in memory) is fetched on each call, as S4 accepts for library lists.
 - **[Stream title untested on a real stream]** The dev server has no radio URI. The behaviour comes from `tags_changed` in Mopidy core and is covered with the fake.
-- **[Shared tracklist façade]** If `add-tracklist-tools` chooses different method names, one change has to adapt. D10 fixes the four names used here so the lead can align both changes before implementation.
+- **[Shared files with `add-tracklist-tools`]** This change adds methods to `playback.ts`, `tracklist.ts` and the fake objects that the tracklist change creates. If those files differ from its D10 at implementation time, task 1.1 stops and the design is updated first.
+- **[Mopidy's remove bug]** `tracklist.remove` with an empty tlid list deletes every other entry (`add-tracklist-tools` R6). No playback tool calls `remove`. The smoke run's clean-up (task 4.2) removes only the tlids it added, and must check that the list is not empty before sending.
 
 ## Migration Plan
 
