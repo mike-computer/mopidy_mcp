@@ -42,4 +42,68 @@ describe("log", () => {
     expect(stdout).not.toHaveBeenCalled();
     expect(stderr).toHaveBeenCalledTimes(5);
   });
+  it("writes one compact line per library console call instead of dumping objects", () => {
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const socket = {
+      url: "ws://localhost:6680/mopidy/ws",
+      nested: { deep: { deeper: [1, 2, 3] } },
+    };
+    const errorEvent = {
+      type: "error",
+      message: "connect ECONNREFUSED 127.0.0.1:6680",
+      error: new Error("connect ECONNREFUSED 127.0.0.1:6680"),
+      target: socket,
+    };
+
+    log.console.warn("WebSocket error:", errorEvent);
+    log.console.warn("Server returned error:", {
+      code: -32000,
+      message: "Application error",
+      data: { type: "X" },
+    });
+    log.console.error("failed:", new Error("boom"));
+    log.console.warn("odd value:", { a: { b: { c: { d: 1 } } } }, 42);
+
+    const lines = stderr.mock.calls.map(([chunk]) => String(chunk));
+    expect(lines).toEqual([
+      "[mopidy-mcp] warn mopidy.js: WebSocket error: connect ECONNREFUSED 127.0.0.1:6680\n",
+      "[mopidy-mcp] warn mopidy.js: Server returned error: Application error\n",
+      "[mopidy-mcp] error mopidy.js: failed: boom\n",
+      "[mopidy-mcp] warn mopidy.js: odd value: { a: { b: [Object] } } 42\n",
+    ]);
+  });
+  it("summarizes a real ws ErrorEvent whose message is empty by its underlying cause", () => {
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const cause = Object.assign(
+      new AggregateError(
+        [
+          new Error("connect ECONNREFUSED ::1:6999"),
+          new Error("connect ECONNREFUSED 127.0.0.1:6999"),
+        ],
+        "",
+      ),
+      { code: "ECONNREFUSED" },
+    );
+
+    log.console.warn("WebSocket error:", {
+      type: "error",
+      message: "",
+      error: cause,
+      target: {},
+    });
+    log.console.warn(
+      "bare:",
+      Object.assign(new Error(""), { code: "ETIMEDOUT" }),
+    );
+
+    const lines = stderr.mock.calls.map(([chunk]) => String(chunk));
+    expect(lines).toEqual([
+      "[mopidy-mcp] warn mopidy.js: WebSocket error: connect ECONNREFUSED ::1:6999\n",
+      "[mopidy-mcp] warn mopidy.js: bare: ETIMEDOUT\n",
+    ]);
+  });
 });
