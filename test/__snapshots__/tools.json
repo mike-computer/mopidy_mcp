@@ -1196,5 +1196,84 @@
       "destructiveHint": true,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "tracklist_move",
+    "title": "Move tracklist entries",
+    "description": "Move one entry, or count consecutive entries, of the Mopidy tracklist so that the first of them ends up at toPosition. Positions come from tracklist_list (0 = top); a toPosition past the end moves the entries to the end. For example, to play an entry next, move it to the current position + 1. Pass expectedVersion from tracklist_list to fail instead of moving the wrong entries if another client changed the tracklist.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fromPosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position of the first entry to move (0 = top)."
+        },
+        "count": {
+          "default": 1,
+          "description": "Number of consecutive entries to move.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "toPosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position the first moved entry should end up at (0 = top). A value past the end moves the entries to the end."
+        },
+        "expectedVersion": {
+          "description": "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "fromPosition",
+        "toPosition"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position the first moved entry ended up at."
+        },
+        "count": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries moved."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "count",
+        "version"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
   }
 ]

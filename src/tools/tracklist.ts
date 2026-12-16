@@ -2,11 +2,14 @@
 // Mopidy tracklist (the play queue, shared with every other Mopidy client) and
 // set its playback options (design.md D1-D11).
 import { z } from "zod";
+import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyPlaylistsError,
+  emptyTracklistError,
   MopidyServerError,
   MopidyUnknownUriError,
   notInTracklistError,
+  positionOutOfRangeError,
   tracklistChangedError,
   tracklistFullError,
 } from "../mopidy/errors.js";
@@ -80,6 +83,21 @@ function concurrentChangeWarning(
   return {
     warning: `The tracklist version went from ${String(before)} to ${String(after)}, not ${String(before + 1)}: another client (or consume mode) also changed the tracklist during this call. Call tracklist_list before you use positions again.`,
   };
+}
+
+/** The pre-read of clear, move and shuffle: length and version in parallel (D11). */
+function readLengthAndVersion(
+  client: MopidyClient,
+): Promise<[length: number, version: number]> {
+  return client.call((mopidy) => {
+    const tracklist = tracklistApi(mopidy);
+    return Promise.all([tracklist.getLength(), tracklist.getVersion()]);
+  });
+}
+
+/** The post-read of every mutation (D11). */
+function readVersion(client: MopidyClient): Promise<number> {
+  return client.call((mopidy) => tracklistApi(mopidy).getVersion());
 }
 
 const optionsOutput = z
@@ -237,9 +255,7 @@ const add = defineTool({
         "add to the tracklist",
         expanded.emptyPlaylists,
       );
-    const before = await client.call((mopidy) =>
-      tracklistApi(mopidy).getVersion(),
-    );
+    const before = await readVersion(client);
     checkExpectedVersion("add to the tracklist", expectedVersion, before);
     const added = await client
       .call((mopidy) => tracklistApi(mopidy).add(expanded.uris, position))
@@ -327,9 +343,7 @@ const remove = defineTool({
     idempotentHint: true,
   },
   handler: async ({ tlids, uris }, { client }) => {
-    const before = await client.call((mopidy) =>
-      tracklistApi(mopidy).getVersion(),
-    );
+    const before = await readVersion(client);
     // The schema guarantees exactly one non-empty list; the façade refuses
     // empty criteria as a second line (design.md R6).
     const criteria: TracklistCriteria =
@@ -345,9 +359,7 @@ const remove = defineTool({
     );
     if (removed.length === 0)
       throw notInTracklistError("remove from the tracklist", given);
-    const after = await client.call((mopidy) =>
-      tracklistApi(mopidy).getVersion(),
-    );
+    const after = await readVersion(client);
     return {
       removed: removed.slice(0, MAX_ECHOED).map(formatTlTrack),
       removedCount: removed.length,
@@ -380,14 +392,9 @@ const clear = defineTool({
     idempotentHint: true,
   },
   handler: async (_input, { client }) => {
-    const [length, before] = await client.call((mopidy) => {
-      const tracklist = tracklistApi(mopidy);
-      return Promise.all([tracklist.getLength(), tracklist.getVersion()]);
-    });
+    const [length, before] = await readLengthAndVersion(client);
     await client.call((mopidy) => tracklistApi(mopidy).clear());
-    const after = await client.call((mopidy) =>
-      tracklistApi(mopidy).getVersion(),
-    );
+    const after = await readVersion(client);
     return {
       removedCount: length,
       version: after,
@@ -396,4 +403,70 @@ const clear = defineTool({
   },
 });
 
-export const tracklistTools: readonly Tool[] = [list, add, remove, clear];
+const position = (description: string) =>
+  z.number().int().min(0).describe(description);
+
+const move = defineTool({
+  name: "tracklist_move",
+  toolset: "tracklist",
+  title: "Move tracklist entries",
+  description:
+    "Move one entry, or count consecutive entries, of the Mopidy tracklist so that the first of them ends up at toPosition. Positions come from tracklist_list (0 = top); a toPosition past the end moves the entries to the end. For example, to play an entry next, move it to the current position + 1. Pass expectedVersion from tracklist_list to fail instead of moving the wrong entries if another client changed the tracklist.",
+  inputSchema: z.object({
+    fromPosition: position("Position of the first entry to move (0 = top)."),
+    count: z
+      .number()
+      .int()
+      .min(1)
+      .default(1)
+      .describe("Number of consecutive entries to move."),
+    toPosition: position(
+      "Position the first moved entry should end up at (0 = top). A value past the end moves the entries to the end.",
+    ),
+    expectedVersion: expectedVersionInput,
+  }),
+  outputSchema: z.object({
+    position: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Position the first moved entry ended up at."),
+    count: z.number().int().positive().describe("Number of entries moved."),
+    version: versionOutput,
+    warning: warningOutput,
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  handler: async (
+    { fromPosition, count, toPosition, expectedVersion },
+    { client },
+  ) => {
+    const operation = "move tracklist entries";
+    const [length, before] = await readLengthAndVersion(client);
+    checkExpectedVersion(operation, expectedVersion, before);
+    if (length === 0) throw emptyTracklistError(operation);
+    if (fromPosition + count > length)
+      throw positionOutOfRangeError(
+        operation,
+        `fromPosition ${String(fromPosition)} with count ${String(count)} reaches past the last entry`,
+        length,
+      );
+    // Mopidy rejects to_position > length; inserting at length is the end (D7).
+    const end = Math.min(toPosition, length);
+    await client.call((mopidy) =>
+      tracklistApi(mopidy).move(fromPosition, fromPosition + count, end),
+    );
+    const after = await readVersion(client);
+    return {
+      position: Math.min(toPosition, length - count),
+      count,
+      version: after,
+      ...concurrentChangeWarning(before, after),
+    };
+  },
+});
+
+export const tracklistTools: readonly Tool[] = [list, add, remove, clear, move];

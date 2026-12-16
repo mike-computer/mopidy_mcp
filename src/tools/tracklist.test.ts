@@ -807,3 +807,131 @@ describe("tracklist_clear", () => {
     );
   });
 });
+
+/** Scripts the pre-read length, the version sequence and `method` answering null. */
+function scriptReorder(method: string, length: number, versions = [7, 8]) {
+  fake.respond("core.tracklist.get_length", length);
+  fake.respond(method, null);
+  scriptVersions(...versions);
+}
+
+describe("tracklist_move", () => {
+  const MOVE = "core.tracklist.move";
+
+  it.each([
+    [
+      "Move one entry to the top",
+      { fromPosition: 3, toPosition: 0 },
+      { start: 3, end: 4, to_position: 0 },
+      { position: 0, count: 1 },
+    ],
+    [
+      "Move a block of entries",
+      { fromPosition: 0, count: 2, toPosition: 3 },
+      { start: 0, end: 2, to_position: 3 },
+      { position: 3, count: 2 },
+    ],
+    [
+      "Move to the end of the tracklist",
+      { fromPosition: 0, toPosition: 5 },
+      { start: 0, end: 1, to_position: 5 },
+      { position: 4, count: 1 },
+    ],
+    [
+      "Move to a position past the end",
+      { fromPosition: 0, toPosition: 99 },
+      { start: 0, end: 1, to_position: 5 },
+      { position: 4, count: 1 },
+    ],
+  ])("%s", async (_title, args, sent, expected) => {
+    const client = await setup();
+    scriptReorder(MOVE, 5);
+    const result = await call(client, "tracklist_move", args);
+    expect(result.isError).toBeFalsy();
+    expect(callsOf(MOVE)).toEqual([{ method: MOVE, params: sent }]);
+    expect(result.structuredContent).toStrictEqual({
+      ...expected,
+      version: 8,
+    });
+  });
+
+  it("Move description explains positions past the end", async () => {
+    const client = await setup();
+    expect(await descriptionOf(client, "tracklist_move")).toContain(
+      "a toPosition past the end moves the entries to the end",
+    );
+  });
+
+  it("Move a range past the end", async () => {
+    const client = await setup();
+    scriptReorder(MOVE, 5);
+    const result = await call(client, "tracklist_move", {
+      fromPosition: 4,
+      count: 2,
+      toPosition: 0,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the tracklist has 5 entries");
+    expect(result.text).toContain("tracklist_list");
+    expect(methods()).not.toContain(MOVE);
+  });
+
+  it("Move in an empty tracklist", async () => {
+    const client = await setup();
+    scriptReorder(MOVE, 0);
+    const result = await call(client, "tracklist_move", {
+      fromPosition: 0,
+      toPosition: 0,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the tracklist is empty");
+    expect(result.text).toContain("tracklist_add");
+    expect(methods()).not.toContain(MOVE);
+  });
+
+  it("Mopidy rejects a move after a concurrent change", async () => {
+    const client = await setup();
+    scriptReorder(MOVE, 5);
+    fake.failOn(MOVE, "Application error", {
+      type: "AssertionError",
+      message: "end can not be larger than tracklist length",
+    });
+    const result = await call(client, "tracklist_move", {
+      fromPosition: 4,
+      toPosition: 0,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "end can not be larger than tracklist length",
+    );
+    expect(callsOf(MOVE)).toHaveLength(1);
+  });
+
+  it("Stale expected version stops a move", async () => {
+    const client = await setup();
+    scriptReorder(MOVE, 5, [8]);
+    const result = await call(client, "tracklist_move", {
+      fromPosition: 0,
+      toPosition: 1,
+      expectedVersion: 7,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("version 7");
+    expect(result.text).toContain("version 8");
+    expect(result.text).toContain("tracklist_list");
+    expect(methods()).not.toContain(MOVE);
+  });
+
+  it("Concurrent change during a move is reported", async () => {
+    const client = await setup();
+    scriptReorder(MOVE, 5, [7, 9]);
+    const result = await call(client, "tracklist_move", {
+      fromPosition: 3,
+      toPosition: 0,
+    });
+    expect(result.isError).toBeFalsy();
+    const warning = result.structuredContent?.warning as string;
+    expect(warning).toContain("7");
+    expect(warning).toContain("9");
+  });
+});
