@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyPlaylistsError,
+  emptyTracklistError,
   MopidyPreconditionError,
   MopidyUnknownUriError,
   MopidyUnsupportedError,
@@ -12,6 +13,7 @@ import {
 import { libraryApi } from "../mopidy/library.js";
 import type { PlaylistModel, TrackModel } from "../mopidy/models.js";
 import { playlistsApi } from "../mopidy/playlists.js";
+import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatRef, formatTrack, refOutput, trackOutput } from "./format.js";
 import { pageInput, pageOutput, paginate } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
@@ -30,6 +32,17 @@ const PAGE = { defaultLimit: 50, maxLimit: 200 };
 const PLAYLIST_SOURCE = "Copy the URI exactly from playlists_list, then retry.";
 
 const playlistUriInput = () => uriField("Playlist URI from playlists_list.");
+
+const fromTracklistInput = (description: string) =>
+  z.boolean().optional().describe(description);
+
+/** Both trackUris and fromTracklist: true were given. */
+function hasBothSources(input: {
+  trackUris?: readonly string[] | undefined;
+  fromTracklist?: boolean | undefined;
+}): boolean {
+  return input.trackUris !== undefined && input.fromTracklist === true;
+}
 
 /** A playlist track with its 0-based position in the playlist (D5). */
 const playlistTrackOutput = trackOutput.extend({
@@ -149,12 +162,48 @@ async function resolveTrackUris(
   return tracks;
 }
 
+/**
+ * The tracks of the current tracklist, in order and without tlids (D16). Reads
+ * one entry past the limit, so a long tracklist is detected cheaply.
+ */
+async function readTracklistTracks(
+  client: MopidyClient,
+): Promise<TrackModel[]> {
+  const operation = "save the tracklist as a playlist";
+  const [length, entries] = await client.call((mopidy) => {
+    const tracklist = tracklistApi(mopidy);
+    return Promise.all([
+      tracklist.getLength(),
+      tracklist.slice(0, MAX_TRACKS_PER_EDIT + 1),
+    ]);
+  });
+  if (entries.length === 0) throw emptyTracklistError(operation);
+  if (entries.length > MAX_TRACKS_PER_EDIT)
+    throw new MopidyPreconditionError(
+      operation,
+      `the tracklist has ${String(length)} entries, and at most ${String(MAX_TRACKS_PER_EDIT)} tracks can be added in one call`,
+      `Add its tracks with trackUris in parts of at most ${String(MAX_TRACKS_PER_EDIT)} (tracklist_list gives their URIs).`,
+    );
+  return entries.map((entry) => entry.track);
+}
+
 /** The tracks of the caller's track source (D10, D16). */
 function resolveTrackSource(
   client: MopidyClient,
-  source: { trackUris: readonly string[] },
+  source: { trackUris: readonly string[] } | { fromTracklist: true },
 ): Promise<TrackModel[]> {
-  return resolveTrackUris(client, source.trackUris);
+  return "trackUris" in source
+    ? resolveTrackUris(client, source.trackUris)
+    : readTracklistTracks(client);
+}
+
+/** The track source of a playlists_create or playlists_add_tracks call, if any. */
+function trackSourceOf(input: {
+  trackUris?: readonly string[] | undefined;
+  fromTracklist?: boolean | undefined;
+}): { trackUris: readonly string[] } | { fromTracklist: true } | undefined {
+  if (input.trackUris !== undefined) return { trackUris: input.trackUris };
+  return input.fromTracklist === true ? { fromTracklist: true } : undefined;
 }
 
 /** `playlists.save`; a null answer means the backend did not save it (D10). */
@@ -259,22 +308,30 @@ const addTracks = defineTool({
   toolset: "playlists",
   title: "Add tracks to a stored playlist",
   description:
-    "Add tracks to a stored playlist without touching its existing tracks, from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks per call. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",
-  inputSchema: z.object({
-    uri: playlistUriInput(),
-    trackUris: urisField(
-      "Up to 100 track, album, stored-playlist or other library URIs to add; each is expanded to its tracks, in order, at most 500 tracks in total. Duplicates are kept.",
-      100,
-    ),
-    position: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .describe(
-        "0-based position to insert the tracks at (0 = start); the track there and later ones move down. Omit to append.",
+    "Add tracks to a stored playlist without touching its existing tracks, either from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks) or from the current tracklist (fromTracklist: true), at most 500 tracks per call. Provide exactly one of the two. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",
+  inputSchema: z
+    .object({
+      uri: playlistUriInput(),
+      trackUris: urisField(
+        "Up to 100 track, album, stored-playlist or other library URIs to add; each is expanded to its tracks, in order, at most 500 tracks in total. Duplicates are kept. Not together with fromTracklist.",
+        100,
+      ).optional(),
+      fromTracklist: fromTracklistInput(
+        "true to add the tracks of the current tracklist, in order (at most 500). Not together with trackUris. false is the same as omitting it.",
       ),
-  }),
+      position: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          "0-based position to insert the tracks at (0 = start); the track there and later ones move down. Omit to append.",
+        ),
+    })
+    .refine(
+      (input) => trackSourceOf(input) !== undefined && !hasBothSources(input),
+      "Provide either trackUris or fromTracklist: true.",
+    ),
   outputSchema: z.object({
     uri: z.string().describe("Playlist URI."),
     name: playlistNameOutput,
@@ -295,7 +352,10 @@ const addTracks = defineTool({
     destructiveHint: false,
     idempotentHint: false,
   },
-  handler: async ({ uri, position, ...source }, { client }) => {
+  handler: async ({ uri, position, ...input }, { client }) => {
+    const source = trackSourceOf(input);
+    // Refined input always has a source.
+    if (source === undefined) throw new Error("No track source");
     // Resolving only reads and can be slow, so it runs outside the queue (D10).
     const tracks = await resolveTrackSource(client, source);
     return exclusive(client, async () => {
@@ -332,31 +392,39 @@ const create = defineTool({
   toolset: "playlists",
   title: "Create a stored playlist",
   description:
-    "Create a stored playlist, optionally with initial tracks from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks. Nothing is created if any URI resolves to nothing. Fails if a playlist with the same name already exists, because some backends would empty it; add to the existing one with playlists_add_tracks instead. uriScheme picks the backend; see uriSchemes from playlists_list.",
-  inputSchema: z.object({
-    name: z
-      .string()
-      .trim()
-      .min(1)
-      .max(100)
-      .describe(
-        "Name of the new playlist (1-100 characters). Some backends adjust it, for example m3u replaces / with |; the result has the final name.",
+    "Create a stored playlist, optionally with initial tracks: from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks) or from the current tracklist (fromTracklist: true), at most 500 tracks either way; not both. Nothing is created if any URI resolves to nothing. Fails if a playlist with the same name already exists, because some backends would empty it; add to the existing one with playlists_add_tracks instead. uriScheme picks the backend; see uriSchemes from playlists_list.",
+  inputSchema: z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .describe(
+          "Name of the new playlist (1-100 characters). Some backends adjust it, for example m3u replaces / with |; the result has the final name.",
+        ),
+      uriScheme: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .max(32)
+        .regex(/^[a-z][a-z0-9+.-]*$/, "Expected a URI scheme such as m3u")
+        .optional()
+        .describe(
+          "URI scheme of the backend to store the playlist in, from uriSchemes of playlists_list (for example m3u). Omit to let Mopidy choose.",
+        ),
+      trackUris: urisField(
+        "Up to 100 track, album, stored-playlist or other library URIs whose tracks become the playlist's initial tracks, in order; at most 500 tracks in total. Duplicates are kept. Not together with fromTracklist.",
+        100,
+      ).optional(),
+      fromTracklist: fromTracklistInput(
+        "true to use the tracks of the current tracklist, in order, as the initial tracks (at most 500). Not together with trackUris. false is the same as omitting it.",
       ),
-    uriScheme: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .max(32)
-      .regex(/^[a-z][a-z0-9+.-]*$/, "Expected a URI scheme such as m3u")
-      .optional()
-      .describe(
-        "URI scheme of the backend to store the playlist in, from uriSchemes of playlists_list (for example m3u). Omit to let Mopidy choose.",
-      ),
-    trackUris: urisField(
-      "Up to 100 track, album, stored-playlist or other library URIs whose tracks become the playlist's initial tracks, in order; at most 500 tracks in total. Duplicates are kept.",
-      100,
-    ).optional(),
-  }),
+    })
+    .refine(
+      (input) => !hasBothSources(input),
+      "Use either trackUris or fromTracklist, not both.",
+    ),
   outputSchema: z.object({
     uri: z.string().describe("URI of the new playlist."),
     name: playlistNameOutput,
@@ -371,12 +439,13 @@ const create = defineTool({
     destructiveHint: false,
     idempotentHint: false,
   },
-  handler: async ({ name, uriScheme: scheme, ...source }, { client }) => {
+  handler: async ({ name, uriScheme: scheme, ...input }, { client }) => {
+    const source = trackSourceOf(input);
     // Resolve first, outside the queue, so a bad URI creates nothing (D7).
     const tracks =
-      source.trackUris === undefined
+      source === undefined
         ? undefined
-        : await resolveTrackSource(client, { trackUris: source.trackUris });
+        : await resolveTrackSource(client, source);
     return exclusive(client, async () => {
       const [schemes, existing] = await client.call((mopidy) => {
         const playlists = playlistsApi(mopidy);

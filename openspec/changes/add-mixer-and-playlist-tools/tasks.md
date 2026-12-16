@@ -108,7 +108,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "Backend declines to create"
 
   Add one more test for M20: create succeeds, save answers null; the message names the created URI and `playlists_delete`.
-- [ ] 5.2 Add `fromTracklist` to `playlists_create` and `playlists_add_tracks` through the private `readTracklistTracks` (D16), using `tracklistApi` `getLength` and `slice`. Script `core.tracklist.get_length` and `core.tracklist.slice`. Verify with tests for playlists:
+- [x] 5.2 Add `fromTracklist` to `playlists_create` and `playlists_add_tracks` through the private `readTracklistTracks` (D16), using `tracklistApi` `getLength` and `slice`. Script `core.tracklist.get_length` and `core.tracklist.slice`. Verify with tests for playlists:
   - "Save the tracklist as a new playlist" (`core.tracklist.slice` sent with `{ start: 0, end: 501 }`; saved tracks are the `track` fields of the slice; no `core.library.lookup`)
   - "Append the tracklist to a playlist"
   - "Save an empty tracklist" (the text is exactly `Cannot save the tracklist as a playlist: the tracklist is empty. Add tracks with tracklist_add first.`, from `emptyTracklistError`; no `core.playlists.create`)

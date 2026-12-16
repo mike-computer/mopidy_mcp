@@ -8,6 +8,7 @@ import {
   artist,
   playlist,
   ref,
+  tlTrack,
   track,
 } from "../../test/helpers/models.js";
 import type { PlaylistModel, TrackModel } from "../mopidy/models.js";
@@ -827,5 +828,108 @@ describe("playlists_create", () => {
     expect(result.text).toContain('"m3u:Mix.m3u8"');
     expect(result.text).toContain("playlists_add_tracks");
     expect(result.text).toContain("playlists_delete");
+  });
+});
+
+/** Scripts the tracklist read of fromTracklist: get_length and slice. */
+function scriptTracklist(uris: string[]): void {
+  const entries = uris.map((uri, i) => ({
+    ...tlTrack(i + 1, { uri }),
+    track: full(uri),
+  }));
+  fake.respond("core.tracklist.get_length", entries.length);
+  fake.respond("core.tracklist.slice", (params) => {
+    const { start, end } = params as { start: number; end: number };
+    return entries.slice(start, end);
+  });
+}
+
+describe("fromTracklist", () => {
+  const A = "file:///music/a.wav";
+  const B = "file:///music/b.wav";
+
+  it("Save the tracklist as a new playlist", async () => {
+    const client = await setup();
+    scriptCreate();
+    const { saves } = scriptStore({});
+    scriptTracklist([A, B]);
+    const result = await call(client, "playlists_create", {
+      name: "Tonight",
+      fromTracklist: true,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject({
+      uri: "m3u:Tonight.m3u8",
+      trackCount: 2,
+    });
+    expect(callsOf("core.tracklist.slice")).toEqual([
+      { method: "core.tracklist.slice", params: { start: 0, end: 501 } },
+    ]);
+    expect(saves()[0]?.tracks).toStrictEqual([full(A), full(B)]);
+    expect(callsOf("core.library.lookup")).toEqual([]);
+  });
+
+  it("Append the tracklist to a playlist", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["x.wav"]),
+    });
+    scriptTracklist([A, B]);
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      fromTracklist: true,
+    });
+    expect(result.structuredContent).toMatchObject({
+      added: 2,
+      position: 1,
+      trackCount: 3,
+    });
+    expect(saves()[0]?.tracks.map((t) => t.uri)).toEqual([
+      "file:///music/x.wav",
+      A,
+      B,
+    ]);
+  });
+
+  it("Save an empty tracklist", async () => {
+    const client = await setup();
+    scriptCreate();
+    scriptTracklist([]);
+    const result = await call(client, "playlists_create", {
+      name: "Tonight",
+      fromTracklist: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot save the tracklist as a playlist: the tracklist is empty. Add tracks with tracklist_add first.",
+    );
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("Tracklist too long to save", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    scriptTracklist(
+      Array.from({ length: 501 }, (_, i) => `file:///music/${String(i)}.wav`),
+    );
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      fromTracklist: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("500");
+    expect(result.text).toContain("501");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Both or neither track source is rejected: playlists_create with both", async () => {
+    const client = await setup();
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: [A],
+      fromTracklist: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(fake.calls).toEqual([]);
   });
 });
