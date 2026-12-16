@@ -9,6 +9,7 @@ import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyTracklistError,
   MopidyPreconditionError,
+  MopidyTimeoutError,
   MopidyUnsupportedError,
   notInTracklistError,
 } from "../mopidy/errors.js";
@@ -22,7 +23,7 @@ import { playbackApi } from "../mopidy/playback.js";
 import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
 import { pageInput, pageOutput, paginate } from "./pagination.js";
-import { defineTool, type Tool } from "./registry.js";
+import { defineTool, type Tool, type ToolDeps } from "./registry.js";
 
 /** The status object every playback tool except the history returns (D2). */
 const playbackStatusOutput = z.object({
@@ -143,6 +144,48 @@ function skipFailedError(
   );
 }
 
+/**
+ * Minimum timeout of the play, next and previous commands (design.md P3).
+ * Mopidy answers them only after the backend resolved the new track (up to
+ * 14 s for YouTube); 45 s plus the 3 s wait stays under the usual 60 s MCP
+ * request timeout.
+ */
+const COMMAND_TIMEOUT_FLOOR_MS = 45_000;
+
+/**
+ * T1: a play, next or previous command timed out (design.md P3, D11). Still a
+ * MopidyTimeoutError; only the message differs, because the generic "check the
+ * state before you retry" leads agents to restart a slow stream.
+ */
+class PlaybackCommandTimeoutError extends MopidyTimeoutError {
+  override name = "PlaybackCommandTimeoutError";
+  constructor(command: PlaybackCommand, timeoutMs: number) {
+    super(timeoutMs);
+    this.message = `Mopidy did not respond to the ${command} command within ${String(timeoutMs)} ms. It may still have been applied: streams such as YouTube can take long to resolve, so the track may still start. Wait a few seconds, then call playback_get_status. Do not repeat the command: calling playback_play with the same tlid again would restart the track.`;
+  }
+}
+
+type PlaybackCommand = "play" | "next" | "previous";
+
+/**
+ * Sends a play, next or previous command with the longer command timeout,
+ * and reports its timeout as T1 (design.md P3). Never resends.
+ */
+async function sendCommand(
+  { client, config }: ToolDeps,
+  command: PlaybackCommand,
+  request: Parameters<MopidyClient["call"]>[0],
+): Promise<void> {
+  const timeoutMs = Math.max(config.callTimeoutMs, COMMAND_TIMEOUT_FLOOR_MS);
+  try {
+    await client.call(request, { timeoutMs });
+  } catch (error) {
+    if (error instanceof MopidyTimeoutError)
+      throw new PlaybackCommandTimeoutError(command, error.timeoutMs);
+    throw error;
+  }
+}
+
 const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -176,7 +219,8 @@ const getStatus = defineTool({
 });
 
 /** Plays without a tlid: resume when paused, start when stopped (D3). */
-async function playCurrent(client: MopidyClient): Promise<PlaybackStatus> {
+async function playCurrent(deps: ToolDeps): Promise<PlaybackStatus> {
+  const { client } = deps;
   const [state, length] = await client.call((mopidy) =>
     Promise.all([
       playbackApi(mopidy).getState(),
@@ -188,7 +232,7 @@ async function playCurrent(client: MopidyClient): Promise<PlaybackStatus> {
   if (length === 0) throw emptyTracklistError("play");
   // Mopidy's play() would restart the playing track.
   if (state === "playing") return readStatus(client);
-  await client.call((mopidy) => playbackApi(mopidy).play());
+  await sendCommand(deps, "play", (mopidy) => playbackApi(mopidy).play());
   const { status, done } = await waitForStatus(
     client,
     (s) => s.state === "playing",
@@ -198,10 +242,8 @@ async function playCurrent(client: MopidyClient): Promise<PlaybackStatus> {
 }
 
 /** Plays the tracklist entry `tlid` from its start (D3). */
-async function playTlid(
-  client: MopidyClient,
-  tlid: number,
-): Promise<PlaybackStatus> {
+async function playTlid(deps: ToolDeps, tlid: number): Promise<PlaybackStatus> {
+  const { client } = deps;
   const [index, before] = await client.call((mopidy) =>
     Promise.all([
       tracklistApi(mopidy).index(tlid),
@@ -210,7 +252,7 @@ async function playTlid(
   );
   // Mopidy would play the current track instead of an unknown tlid.
   if (index === null) throw notInTracklistError("play", [tlid]);
-  await client.call((mopidy) => playbackApi(mopidy).play(tlid));
+  await sendCommand(deps, "play", (mopidy) => playbackApi(mopidy).play(tlid));
   const { status, done } = await waitForStatus(
     client,
     (s) => s.state === "playing" && s.track?.tlid === tlid,
@@ -246,8 +288,8 @@ const play = defineTool({
   }),
   outputSchema: playbackStatusOutput,
   annotations: REPEATABLE_CONTROL,
-  handler: ({ tlid }, { client }) =>
-    tlid === undefined ? playCurrent(client) : playTlid(client, tlid),
+  handler: ({ tlid }, deps) =>
+    tlid === undefined ? playCurrent(deps) : playTlid(deps, tlid),
 });
 
 const pause = defineTool({
@@ -328,9 +370,10 @@ const PREVIOUS: SkipDirection = {
  * current track.
  */
 async function skip(
-  client: MopidyClient,
+  deps: ToolDeps,
   direction: SkipDirection,
 ): Promise<PlaybackStatus> {
+  const { client } = deps;
   const isNext = direction === NEXT;
   const [beforeState, current, expectedTlid] = await client.call((mopidy) => {
     const tracklist = tracklistApi(mopidy);
@@ -354,7 +397,7 @@ async function skip(
       direction.noTargetReason,
       direction.noTargetNextStep,
     );
-  await client.call((mopidy) => {
+  await sendCommand(deps, isNext ? "next" : "previous", (mopidy) => {
     const playback = playbackApi(mopidy);
     return isNext ? playback.next() : playback.previous();
   });
@@ -379,7 +422,7 @@ const next = defineTool({
   inputSchema: z.object({}),
   outputSchema: playbackStatusOutput,
   annotations: REPEATABLE_CONTROL,
-  handler: (_input, { client }) => skip(client, NEXT),
+  handler: (_input, deps) => skip(deps, NEXT),
 });
 
 const previous = defineTool({
@@ -391,7 +434,7 @@ const previous = defineTool({
   inputSchema: z.object({}),
   outputSchema: playbackStatusOutput,
   annotations: REPEATABLE_CONTROL,
-  handler: (_input, { client }) => skip(client, PREVIOUS),
+  handler: (_input, deps) => skip(deps, PREVIOUS),
 });
 
 const seek = defineTool({

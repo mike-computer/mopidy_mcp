@@ -255,10 +255,120 @@ describe("playback_play without tlid", () => {
     fake.respond("core.playback.play", null);
     scriptStatus({ state: "stopped", tlTrack: tone(2) });
     fake.hangOn("core.playback.play");
-    const result = await callAdvancing(client, "playback_play", {}, 1000);
+    const result = await callAdvancing(client, "playback_play", {}, 45_000);
     expect(result.isError).toBe(true);
     expect(result.text).toContain("may still have been applied");
     expect(callsOf("core.playback.play")).toHaveLength(1);
+  });
+});
+
+describe("playback command timeout", () => {
+  /** Stopped in tlid 2, with tlid 6 in the tracklist; play starts tlid 6. */
+  function scriptSlowPlay(): void {
+    const server: Server = {
+      state: "stopped",
+      tlTrack: tone(2),
+      positionMs: 0,
+    };
+    scriptServer(server);
+    scriptIndex([2, 6]);
+    fake.respond("core.playback.play", () => {
+      Object.assign(server, { state: "playing", tlTrack: tone(6) });
+      return null;
+    });
+    fake.hangOn("core.playback.play");
+  }
+
+  it("Play command slower than the call timeout", async () => {
+    const client = await setup();
+    scriptSlowPlay();
+    vi.useFakeTimers();
+    let settled = false;
+    const pending = call(client, "playback_play", { tlid: 6 }).finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(settled).toBe(false);
+    fake.releaseHung();
+    const result = await pending;
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 6 },
+    });
+  });
+
+  it("Play command that times out on a slow stream", async () => {
+    const client = await setup();
+    scriptSlowPlay();
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 6 },
+      45_000,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Mopidy did not respond to the play command within 45000 ms. It may still have been applied: streams such as YouTube can take long to resolve, so the track may still start. Wait a few seconds, then call playback_get_status. Do not repeat the command: calling playback_play with the same tlid again would restart the track.",
+    );
+    expect(callsOf("core.playback.play")).toHaveLength(1);
+  });
+
+  it("keeps a configured call timeout above 45 s for the play command", async () => {
+    const client = await setup(["--call-timeout-ms", "50000"], {
+      callTimeoutMs: 50_000,
+    });
+    scriptSlowPlay();
+    vi.useFakeTimers();
+    let settled = false;
+    const pending = call(client, "playback_play", { tlid: 6 }).finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(49_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await pending;
+    expect(result.text).toContain("within 50000 ms");
+  });
+
+  it("maps a next command timeout to the playback timeout message", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(10), positionMs: 9000 },
+      11,
+    );
+    fake.hangOn("core.playback.next");
+    const result = await callAdvancing(client, "playback_next", {}, 45_000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Mopidy did not respond to the next command within 45000 ms. It may still have been applied",
+    );
+    expect(callsOf("core.playback.next")).toHaveLength(1);
+  });
+
+  it("maps a previous command timeout to the playback timeout message", async () => {
+    const client = await setup();
+    scriptSkip(
+      "previous",
+      { state: "playing", tlTrack: tone(11), positionMs: 9000 },
+      10,
+    );
+    fake.hangOn("core.playback.previous");
+    const result = await callAdvancing(client, "playback_previous", {}, 45_000);
+    expect(result.text).toContain(
+      "Mopidy did not respond to the previous command within 45000 ms.",
+    );
+  });
+
+  it("keeps the generic timeout for status reads", async () => {
+    const client = await setup([], { callTimeoutMs: 1000 });
+    scriptStatus({ state: "playing", tlTrack: tone(2) });
+    fake.hangOn("core.playback.get_state");
+    const result = await callAdvancing(client, "playback_get_status", {}, 1000);
+    expect(result.text).toBe(
+      "Mopidy did not respond within 1000 ms. The operation may still have been applied; check the current state before you retry.",
+    );
   });
 });
 
