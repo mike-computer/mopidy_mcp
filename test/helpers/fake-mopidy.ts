@@ -85,6 +85,19 @@ export class FakeMopidy extends EventEmitter {
     this.emit("state:offline");
   }
 
+  /**
+   * Emits a Mopidy core event by its wire name (`"track_playback_started"`),
+   * as mopidy.js `_handleEvent` does: `("event", "event:<camelCase>", data)`,
+   * then `("event:<camelCase>", data)`.
+   */
+  emitEvent(name: string, data: Record<string, unknown> = {}): void {
+    const camel = name.replace(/_([a-z])/g, (_match, letter: string) =>
+      letter.toUpperCase(),
+    );
+    this.emit("event", `event:${camel}`, data);
+    this.emit(`event:${camel}`, data);
+  }
+
   /** The next call reaches the server but never gets an answer (until released or offline). */
   hangNext(): void {
     this.hangCount += 1;

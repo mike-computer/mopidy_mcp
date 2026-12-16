@@ -518,4 +518,30 @@ describe("FakeMopidy mixer and playlist writes", () => {
     open();
     await expect(call).resolves.toEqual(["late"]);
   });
+
+  it("emitEvent emits the aggregate and the named event like mopidy.js", () => {
+    const fake = new FakeMopidy();
+    const aggregate = vi.fn();
+    const named = vi.fn();
+    fake.on("event", aggregate);
+    fake.on("event:trackPlaybackStarted", named);
+    const tl_track = { tlid: 1 };
+
+    fake.emitEvent("track_playback_started", { tl_track });
+
+    expect(aggregate.mock.calls).toEqual([
+      ["event:trackPlaybackStarted", { tl_track }],
+    ]);
+    expect(named.mock.calls).toEqual([[{ tl_track }]]);
+  });
+
+  it("emitEvent passes an empty object when no data is given", () => {
+    const fake = new FakeMopidy();
+    const aggregate = vi.fn();
+    fake.on("event", aggregate);
+
+    fake.emitEvent("tracklist_changed");
+
+    expect(aggregate.mock.calls).toEqual([["event:tracklistChanged", {}]]);
+  });
 });

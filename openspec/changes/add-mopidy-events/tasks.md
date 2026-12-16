@@ -12,7 +12,7 @@ Rules for every task:
 
 ## 1. Mopidy events in the client layer
 
-- [ ] 1.1 In `test/helpers/fake-mopidy.ts`, add `emitEvent(name, data = {})`. It takes Mopidy's snake_case name and emits `("event", "event:<camelCase>", data)` and `("event:<camelCase>", data)`, like mopidy.js `_handleEvent` (design D4). This is groundwork, with no spec scenario. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
+- [x] 1.1 In `test/helpers/fake-mopidy.ts`, add `emitEvent(name, data = {})`. It takes Mopidy's snake_case name and emits `("event", "event:<camelCase>", data)` and `("event:<camelCase>", data)`, like mopidy.js `_handleEvent` (design D4). This is groundwork, with no spec scenario. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - `emitEvent("track_playback_started", { tl_track })` reaches an `"event"` listener as `("event:trackPlaybackStarted", { tl_track })` and an `"event:trackPlaybackStarted"` listener as `({ tl_track })`
   - `emitEvent("tracklist_changed")` passes `{}`
 - [ ] 1.2 In `src/mopidy/client.ts`, add `MopidyEvent`, `onEvent(listener)` and `onConnectionChange(listener)`, each returning an unsubscribe function (design D4). This is groundwork for the `state-resources` update scenarios. Verify with new cases in `src/mopidy/client.test.ts`:
