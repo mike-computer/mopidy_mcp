@@ -15,7 +15,7 @@ Rules for every task:
   - server-runtime "Unknown URI message with a specific source and a disabled scheme": `new MopidyUnknownUriError(["spotify:playlist:abc"], ["file", "m3u"], "Copy the URI exactly from playlists_list, then retry.")` contains `file, m3u` and `playlists_list`, and not `library_search`
   - both go through `toErrorResult()`
   - the existing tests for server-runtime "Unknown URI message lists enabled schemes", "Unknown URI message for an enabled scheme" and "Long URI lists are truncated in messages" pass unchanged. These scenarios are carried over verbatim in this change's MODIFIED requirement.
-- [ ] 1.2 In `test/helpers/fake-mopidy.ts`, add a `mixer` object and the methods `asList`, `create`, `save`, `delete` to the existing `playlists` object, routed through `invoke` under their Mopidy names (design D14, library S7). Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
+- [x] 1.2 In `test/helpers/fake-mopidy.ts`, add a `mixer` object and the methods `asList`, `create`, `save`, `delete` to the existing `playlists` object, routed through `invoke` under their Mopidy names (design D14, library S7). Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - `fake.respond("core.mixer.get_volume", 37)` makes `mixer.getVolume()` resolve to 37
   - `playlists.save({ playlist })` is recorded in `calls` with its params
   - `hangNext`, `goOffline` and `failOn` apply to the new methods
