@@ -14,21 +14,22 @@ Agents can find music (`add-library-tools`) but cannot change the volume or keep
   - `playlists_get` (read-only): one playlist's name and tracks, paginated, each track with its 0-based `position`.
   - `playlists_create`: create a playlist, optionally in a chosen backend and with initial tracks, either from `trackUris` or from the current tracklist (`fromTracklist: true`). Refuses a name that already exists and a backend that does not store playlists, instead of letting Mopidy overwrite or fall back.
   - `playlists_add_tracks`: append or insert tracks into an existing playlist, either from `trackUris` or from the current tracklist (`fromTracklist: true`).
-  - `trackUris` takes track, album and stored-playlist URIs. Album and other library URIs are expanded with `library.lookup`. Stored-playlist URIs are expanded with the playlist-expansion helper that `add-tracklist-tools` defines, because `library.lookup` does not resolve them. Both tools take at most 100 URIs and at most 500 tracks per call.
+  - `trackUris` takes track, album and stored-playlist URIs. Album and other library URIs are expanded with `library.lookup`. Stored-playlist URIs are expanded with `expandPlaylistUris`, which `add-tracklist-tools` defines, because `library.lookup` does not resolve them. Only empty stored playlists fail with the shared empty-playlist error; an empty one next to other sources is skipped. Both tools take at most 100 URIs and at most 500 tracks per call.
   - `playlists_remove_tracks` (destructive): remove tracks by position. Each position must come with the URI the caller expects there, so a playlist that changed since it was read is not edited blindly.
   - `playlists_delete` (destructive): delete a playlist and report what was deleted.
   - Playlist edits read the full playlist and write it back inside the server, with the read and the write back to back, one write at a time per server process. No tool accepts a full replacement track list.
   - `playlists.refresh` and `playlists.get_items` are not exposed. `playlists.get_uri_schemes` is exposed only as a field of `playlists_list` (reasons in design.md).
-- **Shared error addition** (in `src/mopidy/errors.ts`): an optional next step on the unknown-URI error, used in both of its messages, so a missing playlist points to `playlists_list` and not to the library tools. Requests that conflict with the current state (duplicate name, stale position, too many tracks, empty tracklist) use `MopidyPreconditionError`, which `add-tracklist-tools` introduces.
+- **Shared error addition** (in `src/mopidy/errors.ts`): an optional next step on the unknown-URI error, used in both of its messages, so a missing playlist points to `playlists_list` and not to the library tools. Requests that conflict with the current state (duplicate name, stale position, too many tracks, empty tracklist, only empty stored playlists) use `MopidyPreconditionError` and its builders `emptyTracklistError` and `emptyPlaylistsError`, which `add-tracklist-tools` introduces.
 
 ## Dependencies
 
 - **`add-library-tools`** (merged and archived). This change reuses its shared conventions S1-S7 by name and file (`src/mopidy/models.ts`, the `<controller>Api` façade pattern and `libraryApi().lookup`, `src/tools/format.ts`, `src/tools/pagination.ts`, `src/tools/uri.ts`, `MopidyUnknownUriError` / `MopidyUnsupportedError`, and the fake Mopidy's `respond` / `calls` / `unexpectedCalls`). It does not redefine them.
 - **`add-tracklist-tools`** (must be merged first). This change reuses, without redefining:
-  - `MopidyPreconditionError` and its `server-runtime` requirement, and the empty-tracklist error builder
-  - the façades `src/mopidy/tracklist.ts` (`tracklistApi`) and `src/mopidy/playlists.ts` (`lookup`, `getUriSchemes`), which it extends
-  - the fake's `tracklist` and `playlists` objects and `fake.failOn`, which it extends
-  - the playlist-expansion helper (`expandPlaylistUris`; see design.md D14 for the naming caveat).
+  - `MopidyPreconditionError` and its `server-runtime` requirement, the builders `emptyTracklistError(operation)` and `emptyPlaylistsError(operation, uris)`, and `quoteItems`, all in `src/mopidy/errors.ts`
+  - `PlaylistModel` in `src/mopidy/models.ts`
+  - the façades `src/mopidy/tracklist.ts` (`tracklistApi`: `getLength`, `slice`) and `src/mopidy/playlists.ts` (`playlistsApi`: `lookup`, `getUriSchemes`); this change adds `asList`, `create`, `save` and `delete` to `playlistsApi`
+  - the fake's `tracklist` and `playlists` objects, `fake.playlistUriSchemes` and `fake.failOn`; this change extends the `playlists` object
+  - `expandPlaylistUris(client, uris)` in `src/tools/uri.ts`, which returns `{ uris, emptyPlaylists }` (design.md D10, D14).
 
 `add-playback-tools` and this change can be implemented in parallel once `add-tracklist-tools` is merged.
 
@@ -63,7 +64,6 @@ The roadmap assigns both toolsets to this one change. They share no code and are
   - New: `src/mopidy/mixer.ts`, `src/tools/mixer.ts`, `src/tools/playlists.ts`, and their tests (`src/mopidy/mixer.test.ts`, `src/tools/mixer.test.ts`, `src/tools/playlists.test.ts`).
   - Changed:
     - `src/mopidy/playlists.ts` (adds `asList`, `create`, `save`, `delete`) and `src/mopidy/playlists.test.ts`
-    - `src/mopidy/models.ts` (`PlaylistModel`, unless `add-tracklist-tools` already added it)
     - `src/mopidy/errors.ts` (optional next step on `MopidyUnknownUriError`) and `src/mopidy/errors.test.ts`
     - `src/server.ts` (register `mixerTools`, `playlistsTools`)
     - `test/helpers/fake-mopidy.ts` (`mixer` object; more `playlists` methods)

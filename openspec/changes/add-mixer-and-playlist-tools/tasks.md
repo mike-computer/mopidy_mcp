@@ -1,11 +1,11 @@
 # Tasks
 
 Rules for every task:
-- Start only after `add-tracklist-tools` is merged (`add-library-tools` already is). Rebase this branch onto `main` first, then check the names design.md D14 marks provisional (`expandPlaylistUris`, the empty-tracklist builder, `PlaylistModel`) against the merged code. If a contract differs, update design.md D10/D14/D16 before writing code.
+- Start only after `add-tracklist-tools` is merged (`add-library-tools` already is). Rebase this branch onto `main` first, then check the names design.md D14 takes from `add-tracklist-tools` (`expandPlaylistUris` in `src/tools/uri.ts` returning `{ uris, emptyPlaylists }`, `emptyTracklistError`, `emptyPlaylistsError`, `quoteItems`, `PlaylistModel`, `playlistsApi`, `tracklistApi`, `fake.playlistUriSchemes`, `fake.failOn`) against the merged code. If a name or contract differs, update design.md D10/D14/D16 before writing code.
 - Write or extend the named test first, run it, and see it fail. Then implement until it passes and `pnpm check` passes.
 - Test names contain the spec scenario titles they cover, verbatim (`test/spec-coverage.test.ts` enforces this).
 - No task except 6.1 needs a live Mopidy. Tests use `FakeMopidy` through a real `MopidyClient` (`test/helpers/fake-client.ts`), and tool tests call tools through an in-memory MCP client (`test/helpers/connect.ts`) against `createServer`. Build models with `test/helpers/models.ts`.
-- Every tool test file asserts `expect(fake.unexpectedCalls).toEqual([])` in an `afterEach` (library S7), so each test scripts every Mopidy method it expects with `fake.respond(...)`. In `src/tools/playlists.test.ts`, the setup scripts `core.playlists.get_uri_schemes` as `["m3u"]` by default, because the expansion helper may read it on every `trackUris` call.
+- Every tool test file asserts `expect(fake.unexpectedCalls).toEqual([])` in an `afterEach` (library S7), so each test scripts every Mopidy method it expects with `fake.respond(...)`. `core.playlists.get_uri_schemes` needs no scripting: the fake answers it from `fake.playlistUriSchemes` (default `["m3u"]`), which `expandPlaylistUris` reads on every `trackUris` call. Set `fake.playlistUriSchemes` only where a test needs other schemes.
 - Mopidy result shapes come from design.md Context, not from the mopidy.js types. File and helper names are fixed by design.md D14.
 
 ## 1. Shared groundwork
@@ -21,7 +21,7 @@ Rules for every task:
   - `hangNext`, `goOffline` and `failOn` apply to the new methods
   - unscripted `core.playlists.delete` lands in `unexpectedCalls`
   - a `respond` function that returns a promise makes the call settle only when that promise does (the gate in task 4.3 relies on it)
-- [ ] 1.3 Add `src/mopidy/mixer.ts` (`mixerApi`), extend `src/mopidy/playlists.ts` (`asList`, `create`, `save`, `delete`), and add `PlaylistModel` to `src/mopidy/models.ts` if it is not there yet (design D14, library S2). Verify with `src/mopidy/mixer.test.ts` and `src/mopidy/playlists.test.ts` that each new façade method sends the Mopidy method and named params recorded by the fake:
+- [ ] 1.3 Add `src/mopidy/mixer.ts` (`mixerApi`) and extend `playlistsApi` in `src/mopidy/playlists.ts` with `asList`, `create`, `save` and `delete`, typed with the existing `PlaylistModel` and `RefModel` (design D14, library S2). Do not add or redefine `PlaylistModel`. Verify with `src/mopidy/mixer.test.ts` and `src/mopidy/playlists.test.ts` that each new façade method sends the Mopidy method and named params recorded by the fake:
   - `core.mixer.set_volume` with `{ volume: 40 }`; `core.mixer.get_volume` with no params; `core.mixer.set_mute` with `{ mute: true }`
   - `core.playlists.create` with `{ name }` only when `uriScheme` is undefined, and with `{ name, uri_scheme: "m3u" }` when given
   - `core.playlists.save` with `{ playlist }`; `core.playlists.delete` with `{ uri }`; `core.playlists.as_list` with no params
@@ -67,17 +67,18 @@ All tests live in `src/tools/playlists.test.ts`.
 
 All tests live in `src/tools/playlists.test.ts`.
 
-- [ ] 4.1 Add the private helpers `resolveTrackSource` and `resolveTrackUris` (with `expandPlaylistUris`, D10) and `playlists_add_tracks` with `trackUris` only, without the write queue yet. Script `core.playlists.lookup`, `core.library.lookup` and `core.playlists.save`. Verify with tests for playlists:
+- [ ] 4.1 Add the private helpers `resolveTrackSource` and `resolveTrackUris` (calling `expandPlaylistUris` from `src/tools/uri.ts` directly, D10) and `playlists_add_tracks` with `trackUris` only, without the write queue yet. Script `core.playlists.lookup`, `core.library.lookup` and `core.playlists.save`. Verify with tests for playlists:
   - "Append tracks to a playlist" (the saved `tracks` start with the looked-up A and B objects, deep-equal to what `lookup` returned, `__model__` included)
   - "Insert tracks at a position"
   - "Album URI adds all its tracks"
   - "Stored playlist URI adds its tracks" (`core.playlists.lookup` answers per URI: the target and `m3u:Focus.m3u8`)
   - "Track URIs are resolved before the playlist is read" (order of methods in `fake.calls`)
   - a test that duplicate `trackUris` are looked up once and added twice
+  - "Empty stored playlist next to other tracks is skipped" (`core.library.lookup` is sent for A only; the saved tracks end with A)
 - [ ] 4.2 Add the failure paths of `playlists_add_tracks` and its source refinement. Verify with tests for playlists:
   - "Unknown track URI adds nothing"
-  - "Unknown stored playlist in trackUris adds nothing"
-  - "Empty stored playlist adds nothing"
+  - "Unknown stored playlist in trackUris adds nothing" (`core.playlists.lookup` answers null, so the URI passes through; script `core.library.lookup` with `{ "m3u:Gone.m3u8": [] }`; the text names the URI)
+  - "Empty stored playlist adds nothing" (the text is exactly `Cannot add tracks: "m3u:Empty.m3u8" is an empty playlist. Choose another playlist, or add tracks to it first.`; no `core.library.lookup` in `fake.calls`)
   - "Too many tracks in one addition"
   - "Position beyond the end is rejected"
   - "Add to a playlist that does not exist"
@@ -110,7 +111,7 @@ All tests live in `src/tools/playlists.test.ts`.
 - [ ] 5.2 Add `fromTracklist` to `playlists_create` and `playlists_add_tracks` through the private `readTracklistTracks` (D16), using `tracklistApi` `getLength` and `slice`. Script `core.tracklist.get_length` and `core.tracklist.slice`. Verify with tests for playlists:
   - "Save the tracklist as a new playlist" (`core.tracklist.slice` sent with `{ start: 0, end: 501 }`; saved tracks are the `track` fields of the slice; no `core.library.lookup`)
   - "Append the tracklist to a playlist"
-  - "Save an empty tracklist" (contains `tracklist_add`; no `core.playlists.create`)
+  - "Save an empty tracklist" (the text is exactly `Cannot save the tracklist as a playlist: the tracklist is empty. Add tracks with tracklist_add first.`, from `emptyTracklistError`; no `core.playlists.create`)
   - "Tracklist too long to save" (contains `500` and `501`; no `core.playlists.save`)
   - "Both or neither track source is rejected" (the `playlists_create` half; `fake.calls` stays empty)
 - [ ] 5.3 Add `playlists_remove_tracks` (D11) inside the write queue. Verify with tests for playlists:

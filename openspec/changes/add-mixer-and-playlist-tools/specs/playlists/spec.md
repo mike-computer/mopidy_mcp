@@ -97,7 +97,7 @@ When Mopidy finds no playlist for a given playlist URI, every playlist tool that
 - **THEN** each result has `isError: true` and nothing is sent to Mopidy
 
 ### Requirement: Track source limits
-A `playlists_create` or `playlists_add_tracks` call SHALL fail without creating or saving anything when its tracks number more than 500, when they number none, or when any URI resolves to nothing. Each tool's description SHALL state both limits: 100 URIs and 500 tracks.
+A `playlists_create` or `playlists_add_tracks` call SHALL fail without creating or saving anything when its tracks number more than 500, when every `trackUris` entry is a stored playlist without tracks, or when any URI resolves to nothing. A stored playlist without tracks next to sources that have tracks SHALL add nothing and SHALL NOT be an error. Each tool's description SHALL state both limits: 100 URIs and 500 tracks.
 
 #### Scenario: Unknown stored playlist in trackUris adds nothing
 - **GIVEN** the playlist URI schemes are `m3u`, and Mopidy finds no playlist for `m3u:Gone.m3u8`
@@ -107,7 +107,12 @@ A `playlists_create` or `playlists_add_tracks` call SHALL fail without creating 
 #### Scenario: Empty stored playlist adds nothing
 - **GIVEN** the stored playlist `m3u:Empty.m3u8` holds no tracks
 - **WHEN** `playlists_add_tracks` is called with `trackUris: ["m3u:Empty.m3u8"]`
-- **THEN** the result has `isError: true`, says the given URIs hold no tracks, and Mopidy is not asked to save a playlist
+- **THEN** the result has `isError: true`, its text contains `"m3u:Empty.m3u8" is an empty playlist`, and Mopidy is not asked to save a playlist
+
+#### Scenario: Empty stored playlist next to other tracks is skipped
+- **GIVEN** the stored playlist `m3u:Empty.m3u8` holds no tracks, and the track URI A resolves to track A
+- **WHEN** `playlists_add_tracks` is called with `trackUris: ["m3u:Empty.m3u8", A]`
+- **THEN** the playlist is saved with A appended, and the result has `added: 1` and no `isError`
 
 #### Scenario: Unknown track URI adds nothing
 - **GIVEN** one of two track URIs resolves to nothing and its scheme is enabled
