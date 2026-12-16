@@ -35,11 +35,11 @@ Rules for every task:
 
 ## 5. Transports and process lifecycle
 
-- [ ] 5.1 Implement `src/transports/stdio.ts` with `serveStdio`. Verify with a test that spawns `tsx src/index.ts` with the fake-free default config pointing at an unused port: it completes `initialize` + `tools/list` over stdio, and every stdout line parses as JSON-RPC while connection-retry logs appear on stderr ("Logging while serving over stdio", "Mopidy down at startup").
-- [ ] 5.2 Implement `src/transports/http.ts`: path check, then the host guard, the origin guard, the bearer check, and finally `toNodeHandler(createMcpHandler(...))`. Verify with tests on port 0 for "Unknown path", "DNS-rebinding attempt on loopback", "LAN access with allowed hosts", "Browser origin not allowed", "Missing or wrong token", "Correct token", "No token configured" (warning on stderr) and "Non-loopback bind without allowed hosts" (warning on stderr).
-- [ ] 5.3 Verify "Two clients at once" and "Same tool list on both transports". Two HTTP clients call tools concurrently and each receives only its own results. The `listTools()` output over HTTP deep-equals the output over in-memory/stdio.
-- [ ] 5.4 Implement `src/index.ts`: config, then one `MopidyClient`, then the selected transport, then shutdown handling (SIGINT/SIGTERM/stdin EOF, close the transport and client, forced exit after 5 s). Verify with spawn tests for "SIGTERM while idle", "stdin closed" (exit code 0, no reconnect logs afterwards: F9) and "Invalid value" (exit 1, nothing on stdout: F11).
-- [ ] 5.5 "stdio ignores the token": verify with a spawn test that a stdio run with `MOPIDY_MCP_TOKEN` set still serves `tools/list`.
+- [x] 5.1 Implement `src/transports/stdio.ts` with `serveStdio`. Verify with a test that spawns `tsx src/index.ts` with the fake-free default config pointing at an unused port: it completes `initialize` + `tools/list` over stdio, and every stdout line parses as JSON-RPC while connection-retry logs appear on stderr ("Logging while serving over stdio", "Mopidy down at startup").
+- [x] 5.2 Implement `src/transports/http.ts`: path check, then the host guard, the origin guard, the bearer check, and finally `toNodeHandler(createMcpHandler(...))`. Verify with tests on port 0 for "Unknown path", "DNS-rebinding attempt on loopback", "LAN access with allowed hosts", "Browser origin not allowed", "Missing or wrong token", "Correct token", "No token configured" (warning on stderr) and "Non-loopback bind without allowed hosts" (warning on stderr).
+- [x] 5.3 Verify "Two clients at once" and "Same tool list on both transports". Two HTTP clients call tools concurrently and each receives only its own results. The `listTools()` output over HTTP deep-equals the output over in-memory/stdio.
+- [x] 5.4 Implement `src/index.ts`: config, then one `MopidyClient`, then the selected transport, then shutdown handling (SIGINT/SIGTERM/stdin EOF, close the transport and client, forced exit after 5 s). Verify with spawn tests for "SIGTERM while idle", "stdin closed" (exit code 0, no reconnect logs afterwards: F9) and "Invalid value" (exit 1, nothing on stdout: F11).
+- [x] 5.5 "stdio ignores the token": verify with a spawn test that a stdio run with `MOPIDY_MCP_TOKEN` set still serves `tools/list`.
 
 ## 6. Documentation and final check
 
