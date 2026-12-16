@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // CLI entry point: configuration -> one Mopidy connection -> selected transport,
 // plus graceful shutdown (design.md D10).
+import type { McpRequestContext } from "@modelcontextprotocol/server";
 import { ConfigError, loadConfig, type Config } from "./config.js";
 import { log } from "./log.js";
 import { MopidyClient } from "./mopidy/client.js";
-import { createServer } from "./server.js";
+import { selectResources } from "./resources/registry.js";
+import { ResourceUpdates } from "./resources/updates.js";
+import { ALL_RESOURCES, createServer } from "./server.js";
 import { startHttp } from "./transports/http.js";
 import { startStdio } from "./transports/stdio.js";
 import type { RunningTransport } from "./transports/types.js";
@@ -29,7 +32,13 @@ function main(): void {
     url: config.mopidyUrl,
     callTimeoutMs: config.callTimeoutMs,
   });
-  const factory = () => createServer({ client, config });
+  // One ResourceUpdates for the process; only when a resource is enabled
+  // (add-mopidy-events design.md D7).
+  const resources = selectResources(ALL_RESOURCES, config);
+  const resourceUpdates =
+    resources.length > 0 ? new ResourceUpdates(client, resources) : undefined;
+  const factory = (context: McpRequestContext) =>
+    createServer({ client, config, resourceUpdates }, context);
   let transport: RunningTransport | undefined;
   let shuttingDown = false;
 
@@ -44,6 +53,8 @@ function main(): void {
       process.exit(0);
     }, SHUTDOWN_DEADLINE_MS).unref();
     try {
+      // First, so no update notification is sent while the transport closes.
+      resourceUpdates?.close();
       await transport?.close();
       await client.close();
     } catch (error) {
@@ -63,7 +74,7 @@ function main(): void {
     process.stdin.once("end", () => void shutdown("stdin closed"));
     process.stdin.once("close", () => void shutdown("stdin closed"));
   } else {
-    startHttp(factory, config).then(
+    startHttp(factory, config, resourceUpdates).then(
       (running) => {
         transport = running;
       },

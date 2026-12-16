@@ -28,7 +28,8 @@ import {
   urisField,
 } from "./uri.js";
 
-const PAGE = { defaultLimit: 50, maxLimit: 200 };
+/** Page sizes of the playlist tools; the playlists resource reads the default page. */
+export const PLAYLISTS_PAGE = { defaultLimit: 50, maxLimit: 200 };
 
 /** The next step of every unknown playlist URI error (D6). */
 const PLAYLIST_SOURCE = "Copy the URI exactly from playlists_list, then retry.";
@@ -269,36 +270,45 @@ async function lookupPlaylist(
   return found ?? explainMissingPlaylist(client, uri);
 }
 
+/** The playlists_list result (add-mopidy-events design.md D2). */
+export const playlistsPageOutput = z.object({
+  items: z
+    .array(playlistRefOutput)
+    .describe("Stored playlists on this page, in Mopidy's order."),
+  ...pageOutput,
+  uriSchemes: z
+    .array(z.string())
+    .describe(
+      "URI schemes of the backends that store playlists, for playlists_create's uriScheme.",
+    ),
+});
+
+/** One page of stored playlists with the playlist URI schemes, in one bounded call. */
+export async function readPlaylistsPage(
+  client: MopidyClient,
+  page: { limit: number; offset: number },
+): Promise<z.input<typeof playlistsPageOutput>> {
+  const [refs, uriSchemes] = await client.call((mopidy) => {
+    const playlists = playlistsApi(mopidy);
+    return Promise.all([playlists.asList(), playlists.getUriSchemes()]);
+  });
+  return { ...paginate(refs.map(formatRef), page), uriSchemes };
+}
+
 const list = defineTool({
   name: "playlists_list",
   toolset: "playlists",
   title: "List stored playlists",
   description:
     "List the stored playlists of every backend that stores them, with uri and name, paginated. uriSchemes lists the URI schemes of those backends; pass one as uriScheme to playlists_create. Use playlists_get for a playlist's tracks. Playlists of backends that do not store playlists (for example YouTube playlists found by library_search) are not listed; use library_lookup for those.",
-  inputSchema: z.object({ ...pageInput(PAGE) }),
-  outputSchema: z.object({
-    items: z
-      .array(playlistRefOutput)
-      .describe("Stored playlists on this page, in Mopidy's order."),
-    ...pageOutput,
-    uriSchemes: z
-      .array(z.string())
-      .describe(
-        "URI schemes of the backends that store playlists, for playlists_create's uriScheme.",
-      ),
-  }),
+  inputSchema: z.object({ ...pageInput(PLAYLISTS_PAGE) }),
+  outputSchema: playlistsPageOutput,
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
   },
-  handler: async (page, { client }) => {
-    const [refs, uriSchemes] = await client.call((mopidy) => {
-      const playlists = playlistsApi(mopidy);
-      return Promise.all([playlists.asList(), playlists.getUriSchemes()]);
-    });
-    return { ...paginate(refs.map(formatRef), page), uriSchemes };
-  },
+  handler: (page, { client }) => readPlaylistsPage(client, page),
 });
 
 const get = defineTool({
@@ -307,7 +317,10 @@ const get = defineTool({
   title: "Get a stored playlist",
   description:
     "Get a stored playlist's name and tracks, paginated, each with its 0-based position in the playlist. Positions are what playlists_add_tracks and playlists_remove_tracks take. Many backends store only a URI and name per track, so durations and artists may be missing; use library_lookup on a track URI for details.",
-  inputSchema: z.object({ uri: playlistUriInput(), ...pageInput(PAGE) }),
+  inputSchema: z.object({
+    uri: playlistUriInput(),
+    ...pageInput(PLAYLISTS_PAGE),
+  }),
   outputSchema: z.object({
     uri: z.string().describe("Playlist URI."),
     name: playlistNameOutput,

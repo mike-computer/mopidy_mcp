@@ -18,6 +18,7 @@ import {
 import {
   createMcpHandler,
   localhostAllowedHostnames,
+  type McpRequestContext,
   type McpServer,
 } from "@modelcontextprotocol/server";
 import type { Config } from "../config.js";
@@ -95,9 +96,23 @@ function bearerGuard(token: string | undefined): Guard {
   };
 }
 
+/**
+ * The source of resource updates (structurally ResourceUpdates), so this
+ * transport does not depend on src/resources (add-mopidy-events design.md D7).
+ */
+interface ResourceUpdateSource {
+  subscribe(listener: (uri: string) => void): () => void;
+}
+
+/**
+ * `createServer` gets the SDK's factory context: only 2026-07-28 instances can
+ * declare resource subscriptions, which the SDK serves through
+ * subscriptions/listen streams fed by `updates` (D7).
+ */
 export async function startHttp(
-  createServer: () => McpServer,
+  createServer: (context: McpRequestContext) => McpServer,
   config: Config,
+  updates?: ResourceUpdateSource,
 ): Promise<RunningHttp> {
   const guards: Guard[] = [
     hostGuard(config),
@@ -146,6 +161,10 @@ export async function startHttp(
     log.error("HTTP server error", error);
   });
   const { port } = server.address() as AddressInfo;
+  // Subscribed only once listening, so a failed bind leaves no listener behind.
+  const stopUpdates = updates?.subscribe((uri) => {
+    mcpHandler.notify.resourceUpdated(uri);
+  });
   log.info(
     `Serving MCP over HTTP at http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${port}/mcp`,
   );
@@ -154,6 +173,7 @@ export async function startHttp(
     port,
     server,
     close: async () => {
+      stopUpdates?.();
       await mcpHandler.close();
       server.closeAllConnections();
       await new Promise<void>((resolve) => {

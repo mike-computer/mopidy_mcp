@@ -1,0 +1,30 @@
+[
+  {
+    "name": "playback",
+    "title": "Playback status",
+    "uri": "mopidy://playback",
+    "description": "Mopidy's playback status: state (playing, paused or stopped), the current track with its tlid, the position and any stream title, the same object playback_get_status returns. positionMs is the position when the resource was read; it keeps advancing during playback without an update notification, so call playback_get_status for the live position.",
+    "mimeType": "application/json"
+  },
+  {
+    "name": "tracklist",
+    "title": "Tracklist (first page)",
+    "uri": "mopidy://tracklist",
+    "description": "The first 50 entries of the Mopidy tracklist (the play queue) with their positions and tlids, the total, the current entry, nextTlid, the playback options and the tracklist version: the same object tracklist_list returns without input. For later entries call tracklist_list with offset 50 (nextOffset).",
+    "mimeType": "application/json"
+  },
+  {
+    "name": "mixer",
+    "title": "Volume and mute",
+    "uri": "mopidy://mixer",
+    "description": "Mopidy's current volume (0-100, linear) and mute state, the same object mixer_get_state returns. A value is null when Mopidy cannot report it. Change it with mixer_set_state.",
+    "mimeType": "application/json"
+  },
+  {
+    "name": "playlists",
+    "title": "Stored playlists (first page)",
+    "uri": "mopidy://playlists",
+    "description": "The first 50 stored playlists of every backend that stores them, with uri and name, the total and the playlist URI schemes: the same object playlists_list returns without input. For more call playlists_list with offset 50 (nextOffset); for a playlist's tracks call playlists_get.",
+    "mimeType": "application/json"
+  }
+]

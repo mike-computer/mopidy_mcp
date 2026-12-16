@@ -117,6 +117,72 @@ const optionsOutput = z
     "The tracklist playback options; change them with tracklist_set_options.",
   );
 
+/** Page sizes of tracklist_list; the tracklist resource reads the default page. */
+export const TRACKLIST_PAGE = { defaultLimit: 50, maxLimit: 200 };
+
+/** The tracklist_list result (add-mopidy-events design.md D2). */
+export const tracklistPageOutput = z.object({
+  items: z
+    .array(tracklistEntryOutput)
+    .describe("Entries on this page, in tracklist order."),
+  ...pageOutput,
+  version: versionOutput,
+  current: z
+    .object({
+      tlid: z.number().int().describe("Tracklist ID of the current entry."),
+      position: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe("Position of the current entry."),
+    })
+    .nullable()
+    .describe("The entry that is playing or paused; null when there is none."),
+  nextTlid: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "Tracklist ID of the entry that plays when the current track ends; null if playback will stop.",
+    ),
+  options: optionsOutput,
+});
+
+/** One tracklist page with the current entry, next tlid and options, in one bounded call. */
+export async function readTracklistPage(
+  client: MopidyClient,
+  { limit, offset }: { limit: number; offset: number },
+): Promise<z.input<typeof tracklistPageOutput>> {
+  const [page, total, version, position, currentTlTrack, nextTlid, options] =
+    await client.call((mopidy) => {
+      const tracklist = tracklistApi(mopidy);
+      return Promise.all([
+        tracklist.slice(offset, offset + limit),
+        tracklist.getLength(),
+        tracklist.getVersion(),
+        tracklist.index(),
+        playbackApi(mopidy).getCurrentTlTrack(),
+        tracklist.getEotTlid(),
+        tracklist.getOptions(),
+      ]);
+    });
+  return {
+    items: page.map((tlTrack, i) => ({
+      position: offset + i,
+      ...formatTlTrack(tlTrack),
+    })),
+    total,
+    nextOffset: pageNextOffset(total, { limit, offset }),
+    version,
+    current:
+      currentTlTrack !== null && position !== null
+        ? { tlid: currentTlTrack.tlid, position }
+        : null,
+    nextTlid,
+    options,
+  };
+}
+
 const list = defineTool({
   name: "tracklist_list",
   toolset: "tracklist",
@@ -124,71 +190,15 @@ const list = defineTool({
   description:
     "List the Mopidy tracklist (the play queue) one page at a time. Each entry has its position (0 = first) and tlid; use tlids with tracklist_remove and positions with tracklist_move and tracklist_shuffle. Also returns the current entry, nextTlid (the entry that plays when the current track ends; null if playback will stop), the random/repeat/single/consume options, and the tracklist version, which changes whenever any client edits the tracklist. Pass nextOffset as offset for the next page.",
   inputSchema: z.object({
-    ...pageInput({ defaultLimit: 50, maxLimit: 200 }),
+    ...pageInput(TRACKLIST_PAGE),
   }),
-  outputSchema: z.object({
-    items: z
-      .array(tracklistEntryOutput)
-      .describe("Entries on this page, in tracklist order."),
-    ...pageOutput,
-    version: versionOutput,
-    current: z
-      .object({
-        tlid: z.number().int().describe("Tracklist ID of the current entry."),
-        position: z
-          .number()
-          .int()
-          .nonnegative()
-          .describe("Position of the current entry."),
-      })
-      .nullable()
-      .describe(
-        "The entry that is playing or paused; null when there is none.",
-      ),
-    nextTlid: z
-      .number()
-      .int()
-      .nullable()
-      .describe(
-        "Tracklist ID of the entry that plays when the current track ends; null if playback will stop.",
-      ),
-    options: optionsOutput,
-  }),
+  outputSchema: tracklistPageOutput,
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
   },
-  handler: async ({ limit, offset }, { client }) => {
-    const [page, total, version, position, currentTlTrack, nextTlid, options] =
-      await client.call((mopidy) => {
-        const tracklist = tracklistApi(mopidy);
-        return Promise.all([
-          tracklist.slice(offset, offset + limit),
-          tracklist.getLength(),
-          tracklist.getVersion(),
-          tracklist.index(),
-          playbackApi(mopidy).getCurrentTlTrack(),
-          tracklist.getEotTlid(),
-          tracklist.getOptions(),
-        ]);
-      });
-    return {
-      items: page.map((tlTrack, i) => ({
-        position: offset + i,
-        ...formatTlTrack(tlTrack),
-      })),
-      total,
-      nextOffset: pageNextOffset(total, { limit, offset }),
-      version,
-      current:
-        currentTlTrack !== null && position !== null
-          ? { tlid: currentTlTrack.tlid, position }
-          : null,
-      nextTlid,
-      options,
-    };
-  },
+  handler: (page, { client }) => readTracklistPage(client, page),
 });
 
 const add = defineTool({

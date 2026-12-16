@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../src/config.js";
-import { ALL_TOOLS } from "../src/server.js";
+import { ALL_RESOURCES, ALL_TOOLS } from "../src/server.js";
 
 const read = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -54,6 +54,21 @@ describe("configuration docs", () => {
     const expected = ALL_TOOLS.map(
       (tool) =>
         `${tool.name} ${tool.toolset} ${tool.annotations.readOnlyHint ? "yes" : "no"}`,
+    );
+    expect(rows.sort()).toEqual(expected.sort());
+  });
+  it("README resources table lists exactly the registered resources with their toolset", () => {
+    const section =
+      read("README.md").split("## Resources")[1]?.split("\n## ")[0] ?? "";
+    const rows = section
+      .split("\n")
+      .filter((line) => /^\|\s*`mopidy:\/\//.test(line))
+      .map((row) =>
+        row.split("|").map((cell) => cell.trim().replaceAll("`", "")),
+      )
+      .map((cells) => `${cells[1] ?? ""} ${cells[2] ?? ""}`);
+    const expected = ALL_RESOURCES.map(
+      (resource) => `${resource.uri} ${resource.toolset}`,
     );
     expect(rows.sort()).toEqual(expected.sort());
   });

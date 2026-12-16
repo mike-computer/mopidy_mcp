@@ -6,7 +6,7 @@ import { MopidyUnsupportedError } from "../mopidy/errors.js";
 import { mixerApi } from "../mopidy/mixer.js";
 import { defineTool, type Tool } from "./registry.js";
 
-const stateOutput = z.object({
+export const mixerStateOutput = z.object({
   volume: z
     .number()
     .int()
@@ -23,7 +23,7 @@ const stateOutput = z.object({
 });
 
 /** Volume and mute, read concurrently. */
-function readState(
+export function readMixerState(
   client: MopidyClient,
 ): Promise<{ volume: number | null; mute: boolean | null }> {
   return client.call(async (mopidy) => {
@@ -43,13 +43,13 @@ const getState = defineTool({
   description:
     "Get Mopidy's current volume (0-100, linear) and mute state. A value is null when Mopidy cannot report it, usually because no mixer is configured or audio has not started yet.",
   inputSchema: z.object({}),
-  outputSchema: stateOutput,
+  outputSchema: mixerStateOutput,
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
   },
-  handler: (_input, { client }) => readState(client),
+  handler: (_input, { client }) => readMixerState(client),
 });
 
 const NO_MIXER_NEXT_STEP =
@@ -111,7 +111,7 @@ const setState = defineTool({
           message: "Use either volume or volumeChange, not both.",
         });
     }),
-  outputSchema: stateOutput,
+  outputSchema: mixerStateOutput,
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -152,7 +152,7 @@ const setState = defineTool({
     if (mute === true) await setMute(true);
     await setVolume();
     if (mute === false) await setMute(false);
-    return readState(client);
+    return readMixerState(client);
   },
 });
 

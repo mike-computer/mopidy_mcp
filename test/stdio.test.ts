@@ -32,4 +32,30 @@ describe("stdio transport (spawned process)", () => {
       expect(JSON.parse(line)).toMatchObject({ jsonrpc: "2.0" });
     }
   });
+
+  it("spawned stdio server declares resource subscriptions", async () => {
+    server = spawnServer();
+    const initialized = await server.request(0, "initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "spawn-test", version: "0.0.0" },
+    });
+    server.send({ method: "notifications/initialized" });
+    const { capabilities } = initialized.result as {
+      capabilities: Record<string, unknown>;
+    };
+    expect(capabilities.resources).toEqual({
+      listChanged: false,
+      subscribe: true,
+    });
+
+    const response = await server.request(1, "resources/list");
+    const { resources } = response.result as { resources: { uri: string }[] };
+    expect(resources.map((resource) => resource.uri).sort()).toEqual([
+      "mopidy://mixer",
+      "mopidy://playback",
+      "mopidy://playlists",
+      "mopidy://tracklist",
+    ]);
+  });
 });

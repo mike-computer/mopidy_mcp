@@ -6,12 +6,15 @@ import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import { ref, tlTrack } from "../../test/helpers/models.js";
 import { loadConfig } from "../config.js";
 import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
+import type { MopidyClient } from "../mopidy/client.js";
 import { createServer } from "../server.js";
+import { readPlaybackStatus } from "./playback.js";
 
 const URL = "ws://mopidy.test:6680/mopidy/ws";
 const TONE_440 = "file:///music/tone-440.wav";
 
 let fake: FakeMopidy;
+let mopidyClient: MopidyClient;
 
 async function setup(
   argv: string[] = [],
@@ -19,6 +22,7 @@ async function setup(
 ): Promise<Client> {
   const created = createFakeClient({ url: URL, ...options });
   fake = created.fake;
+  mopidyClient = created.client;
   fake.goOnline();
   return connectClient(
     createServer({ client: created.client, config: loadConfig(argv, {}) }),
@@ -1295,5 +1299,16 @@ describe("playback tool list", () => {
       "Mopidy removes the stopped track",
     );
     expect(descriptions.playback_previous).not.toMatch(/remov/i);
+  });
+});
+
+describe("readPlaybackStatus", () => {
+  it("readPlaybackStatus returns the playback_get_status result", async () => {
+    const client = await setup();
+    scriptStatus({ state: "playing", tlTrack: tone(2), positionMs: 1356 });
+    const result = await call(client, "playback_get_status");
+    expect(await readPlaybackStatus(mopidyClient)).toStrictEqual(
+      result.structuredContent,
+    );
   });
 });

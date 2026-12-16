@@ -4,11 +4,14 @@ import { connectClient } from "../../test/helpers/connect.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import { loadConfig } from "../config.js";
+import type { MopidyClient } from "../mopidy/client.js";
 import { createServer } from "../server.js";
+import { readMixerState } from "./mixer.js";
 
 const URL = "ws://mopidy.test:6680/mopidy/ws";
 
 let fake: FakeMopidy;
+let mopidyClient: MopidyClient;
 
 async function setup(
   argv: string[] = [],
@@ -16,6 +19,7 @@ async function setup(
 ): Promise<Client> {
   const created = createFakeClient({ url: URL, ...options });
   fake = created.fake;
+  mopidyClient = created.client;
   fake.goOnline();
   return connectClient(
     createServer({ client: created.client, config: loadConfig(argv, {}) }),
@@ -294,5 +298,16 @@ describe("mixer tool list", () => {
       destructiveHint: false,
       idempotentHint: false,
     });
+  });
+});
+
+describe("readMixerState", () => {
+  it("readMixerState returns the mixer_get_state result", async () => {
+    const client = await setup();
+    scriptMixer({ volume: 37, mute: false });
+    const result = await call(client, "mixer_get_state");
+    expect(await readMixerState(mopidyClient)).toStrictEqual(
+      result.structuredContent,
+    );
   });
 });

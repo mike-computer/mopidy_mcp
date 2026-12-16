@@ -13,11 +13,14 @@ import {
 } from "../../test/helpers/models.js";
 import type { PlaylistModel, TrackModel } from "../mopidy/models.js";
 import { loadConfig } from "../config.js";
+import type { MopidyClient } from "../mopidy/client.js";
 import { createServer } from "../server.js";
+import { PLAYLISTS_PAGE, readPlaylistsPage } from "./playlists.js";
 
 const URL = "ws://mopidy.test:6680/mopidy/ws";
 
 let fake: FakeMopidy;
+let mopidyClient: MopidyClient;
 
 async function setup(
   argv: string[] = [],
@@ -25,6 +28,7 @@ async function setup(
 ): Promise<Client> {
   const created = createFakeClient({ url: URL, ...options });
   fake = created.fake;
+  mopidyClient = created.client;
   fake.uriSchemes = ["file", "m3u", "youtube"];
   fake.goOnline();
   return connectClient(
@@ -1212,5 +1216,22 @@ describe("playlists tool list", () => {
       expect(description).toContain("up to 100");
       expect(description).toContain("500 tracks");
     }
+  });
+});
+
+describe("readPlaylistsPage", () => {
+  it("readPlaylistsPage returns the playlists_list result", async () => {
+    const client = await setup();
+    fake.respond("core.playlists.as_list", [
+      ref("m3u:Road.m3u8", "Road", "playlist"),
+      ref("m3u:Focus.m3u8", "Focus", "playlist"),
+    ]);
+    const result = await call(client, "playlists_list");
+    expect(
+      await readPlaylistsPage(mopidyClient, {
+        limit: PLAYLISTS_PAGE.defaultLimit,
+        offset: 0,
+      }),
+    ).toStrictEqual(result.structuredContent);
   });
 });
