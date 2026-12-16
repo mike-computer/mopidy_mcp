@@ -39,7 +39,7 @@ The server starts even when Mopidy is down, reconnects automatically, and report
 
 ### Docker
 
-The image `ghcr.io/mike-computer/mopidy-mcp` (tags: the version, e.g. `0.1.0`, and `latest`; amd64 and arm64) runs the same CLI as a non-root user. It keeps the CLI defaults: stdio, and HTTP bound to `127.0.0.1` unless you say otherwise. Inside a container `localhost` is the container itself, so point `MOPIDY_URL` at the Mopidy host: `host.docker.internal` (Docker Desktop, or Linux with `--add-host=host.docker.internal:host-gateway`), the host's LAN name or IP, or use `--network host` on Linux.
+The image `ghcr.io/mike-computer/mopidy-mcp` (tags: the version, e.g. `0.1.0`, and `latest` for stable releases; amd64 and arm64) runs the same CLI as a non-root user. It keeps the CLI defaults: stdio, and HTTP bound to `127.0.0.1` unless you say otherwise. Inside a container `localhost` is the container itself, so point `MOPIDY_URL` at the Mopidy host: `host.docker.internal` (Docker Desktop, or Linux with `--add-host=host.docker.internal:host-gateway`), the host's LAN name or IP, or use `--network host` on Linux.
 
 stdio: the MCP client starts the container and talks to it over stdin/stdout, so `-i` is required.
 
