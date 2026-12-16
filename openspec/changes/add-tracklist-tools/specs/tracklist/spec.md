@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets agents inspect and edit Mopidy's play queue (the tracklist), which is shared with every other Mopidy client: list it page by page, add tracks by URI, remove, move, shuffle and clear entries, and set the random, repeat, single and consume options.
+Lets agents inspect and edit Mopidy's play queue (the tracklist), which is shared with every other Mopidy client: list it page by page, add tracks by URI (including every track of a stored playlist), remove, move, shuffle and clear entries, and set the random, repeat, single and consume options.
 
 ## ADDED Requirements
 
@@ -60,17 +60,12 @@ The `tracklist` toolset SHALL contain `tracklist_list`, `tracklist_add`, `trackl
 - **THEN** the result has `nextTlid: 3` and `options: { random: false, repeat: true, single: false, consume: false }`
 
 ### Requirement: Add tracks by URI
-`tracklist_add` SHALL take `uris` (1 to 50 URIs, duplicates kept) and an optional `position` (integer from 0). It SHALL send one Mopidy add for all URIs, with the insert position only when given, and SHALL return:
-- `added`: the first 50 new entries, compact
-- `addedCount`
-- `position`: the position of the first new entry
-- `length`: the tracklist length after the add
-- `version`
+`tracklist_add` SHALL take `uris` (1 to 50 URIs, duplicates kept) and an optional `position` (integer from 0), and SHALL send one Mopidy add for all URIs, with the insert position only when given. It SHALL return `added` (the first 50 new entries, compact), `addedCount`, `position` (where the first new entry landed), `length` (after the add), `version` and `emptyPlaylists`.
 
 #### Scenario: Add URIs to the end of the tracklist
 - **GIVEN** the tracklist holds 2 entries and adding `file:///music/tone-659.wav` creates tlid 8
 - **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-659.wav"]`
-- **THEN** Mopidy is asked to add those URIs without an insert position, and the result lists tlid 8 in `added`, with `addedCount: 1`, `position: 2` and `length: 3`
+- **THEN** Mopidy is asked to add those URIs without an insert position, and the result lists tlid 8 in `added`, with `addedCount: 1`, `position: 2`, `length: 3` and an empty `emptyPlaylists`
 
 #### Scenario: Add URIs at a position
 - **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-659.wav"]` and `position: 0`
@@ -82,7 +77,7 @@ The `tracklist` toolset SHALL contain `tracklist_list`, `tracklist_add`, `trackl
 - **THEN** the result has no `isError` and reports `position: 3`, where the entry actually landed
 
 #### Scenario: Add a URI that expands to many tracks
-- **GIVEN** a playlist URI resolves to 60 tracks
+- **GIVEN** an album URI resolves to 60 tracks
 - **WHEN** `tracklist_add` is called with that URI
 - **THEN** `added` holds the first 50 new entries and `addedCount` is 60
 
@@ -93,6 +88,45 @@ The `tracklist` toolset SHALL contain `tracklist_list`, `tracklist_add`, `trackl
 #### Scenario: Too many URIs to add
 - **WHEN** `tracklist_add` is called with 51 URIs
 - **THEN** the result has `isError: true` and nothing is sent to Mopidy
+
+### Requirement: Add stored playlists
+Before adding, `tracklist_add` SHALL look up each given URI whose scheme Mopidy reports as storing playlists. A URI that Mopidy returns a playlist for SHALL be replaced, at its place in `uris`, by the URIs of that playlist's tracks in playlist order. URIs without such a scheme SHALL NOT be looked up.
+
+#### Scenario: Add a stored playlist
+- **GIVEN** `m3u` stores playlists, and the playlist `m3u:mix.m3u8` holds `file:///music/tone-440.wav` and `file:///music/tone-659.wav`
+- **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-523.wav", "m3u:mix.m3u8"]`
+- **THEN** Mopidy is asked to add `["file:///music/tone-523.wav", "file:///music/tone-440.wav", "file:///music/tone-659.wav"]` in that order, and the result has `addedCount: 3`
+
+#### Scenario: Add without a stored-playlist URI looks up no playlist
+- **GIVEN** `m3u` stores playlists
+- **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-440.wav"]`
+- **THEN** no playlist lookup is sent to Mopidy
+
+### Requirement: URIs that are not stored playlists are added unchanged
+When Mopidy returns no playlist for a URI with a playlist scheme, `tracklist_add` SHALL pass that URI to the add unchanged, so a backend that resolves its own track or playlist URIs still adds them.
+
+#### Scenario: Add a playlist URI that no playlist backend knows
+- **GIVEN** `m3u` stores playlists, Mopidy has no playlist `m3u:gone.m3u8`, and Mopidy adds nothing for that URI
+- **WHEN** `tracklist_add` is called with `uris: ["m3u:gone.m3u8"]`
+- **THEN** Mopidy is asked to add `["m3u:gone.m3u8"]` unchanged, and the result has `isError: true` and names `m3u:gone.m3u8`
+
+#### Scenario: Add a track URI whose scheme also stores playlists
+- **GIVEN** `spotify` stores playlists, Mopidy has no playlist `spotify:track:abc`, and adding `spotify:track:abc` creates tlid 5
+- **WHEN** `tracklist_add` is called with `uris: ["spotify:track:abc"]`
+- **THEN** Mopidy is asked to add `["spotify:track:abc"]` unchanged, and the result lists tlid 5 in `added` with no `isError`
+
+### Requirement: Empty stored playlists
+`tracklist_add` SHALL report each given stored playlist without tracks in `emptyPlaylists`. When every given URI is such a playlist, it SHALL fail with a precondition error and add nothing.
+
+#### Scenario: Add an empty stored playlist
+- **GIVEN** `m3u` stores playlists, and the playlist `m3u:empty.m3u8` has no tracks
+- **WHEN** `tracklist_add` is called with `uris: ["m3u:empty.m3u8"]`
+- **THEN** the result has `isError: true`, names `m3u:empty.m3u8` and says it is an empty playlist, and no add is sent to Mopidy
+
+#### Scenario: Add an empty stored playlist together with a track
+- **GIVEN** `m3u` stores playlists, and the playlist `m3u:empty.m3u8` has no tracks
+- **WHEN** `tracklist_add` is called with `uris: ["m3u:empty.m3u8", "file:///music/tone-440.wav"]`
+- **THEN** Mopidy is asked to add `["file:///music/tone-440.wav"]`, and the result has `addedCount: 1`, `emptyPlaylists: ["m3u:empty.m3u8"]` and no `isError`
 
 ### Requirement: Adding unknown URIs fails
 When Mopidy adds nothing for the given URIs, `tracklist_add` SHALL fail with the unknown-URI error. That error lists the enabled URI schemes when a URI's scheme has no backend, and otherwise suggests copying URIs from `library_search` or `library_browse`. Entries a backend adds for missing items (placeholder tracks without a duration) SHALL be returned as added, and the tool description SHALL warn that such entries may not play.
@@ -117,15 +151,20 @@ When Mopidy adds nothing for the given URIs, `tracklist_add` SHALL fail with the
 - **THEN** the `tracklist_add` description says that an added entry without a duration may not exist on the backend and may fail to play
 
 ### Requirement: Adding to a full tracklist fails
-When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with `isError: true`. The message SHALL say that the tracklist is full, that some tracks may have been added, and that entries can be removed with `tracklist_remove` or `tracklist_clear`.
+When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with a precondition error. The message SHALL say that the tracklist is full, that some tracks may have been added, and that entries can be removed with `tracklist_remove` or `tracklist_clear`. Only Mopidy's error type SHALL identify this case, not its message text.
 
 #### Scenario: Add to a full tracklist
 - **GIVEN** Mopidy answers the add with the error type `TracklistFull` and the message `Tracklist may contain at most 10000 tracks.`
 - **WHEN** `tracklist_add` is called
-- **THEN** the result has `isError: true`, says the tracklist is full and that some tracks may have been added, and names `tracklist_remove` and `tracklist_clear`
+- **THEN** the result has `isError: true`, starts with `Cannot add to the tracklist:`, says the tracklist is full and that some tracks may have been added, and names `tracklist_remove` and `tracklist_clear`
+
+#### Scenario: Another Mopidy error mentioning a full tracklist is not mistaken for it
+- **GIVEN** Mopidy answers the add with the error type `ValidationError` and the message `TracklistFull: not really`
+- **WHEN** `tracklist_add` is called
+- **THEN** the result has `isError: true`, contains `ValidationError: TracklistFull: not really`, and does not name `tracklist_clear`
 
 ### Requirement: Remove entries
-`tracklist_remove` SHALL take exactly one of `tlids` (1 to 200 integers from 1) or `uris` (1 to 50 URIs). It SHALL remove every entry with one of those tlids or URIs, and SHALL return `removed` (the first 50 removed entries, compact), `removedCount`, `notFound` (the given tlids or URIs that matched no entry, in input order) and `version`. It SHALL never send Mopidy a remove request with empty criteria.
+`tracklist_remove` SHALL take exactly one of `tlids` (1 to 200 integers from 1) or `uris` (1 to 50 URIs). It SHALL remove every entry with one of those tlids or URIs, and SHALL return `removed` (the first 50 removed entries, compact), `removedCount`, `notFound` (the given tlids or URIs that matched no entry, in input order) and `version`. It SHALL never send Mopidy a remove request without at least one non-empty list of tlids or URIs.
 
 #### Scenario: Remove entries by tlid
 - **GIVEN** the tracklist holds tlids 1, 2 and 3
@@ -145,14 +184,14 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 #### Scenario: Remove entries that are not in the tracklist
 - **GIVEN** no entry has tlid 9999
 - **WHEN** `tracklist_remove` is called with `tlids: [9999]`
-- **THEN** the result has `isError: true`, names tlid 9999, says it may already have been removed, and suggests `tracklist_list`
+- **THEN** the result has `isError: true`, starts with `Cannot remove from the tracklist:`, names tlid 9999, says it may already have been removed, and suggests `tracklist_list`
 
 #### Scenario: Remove requires exactly one of tlids or uris
 - **WHEN** `tracklist_remove` is called with both `tlids` and `uris`, or with neither
 - **THEN** the result has `isError: true` saying exactly one of `tlids` or `uris` is required, and nothing is sent to Mopidy
 
 #### Scenario: Remove never sends empty criteria
-- **WHEN** `tracklist_remove` is called with `tlids: []`
+- **WHEN** `tracklist_remove` is called with `tlids: []`, or with `uris: []`
 - **THEN** the result has `isError: true` and nothing is sent to Mopidy
 
 ### Requirement: Clear the tracklist
@@ -173,7 +212,7 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **THEN** the `tracklist_clear` description says that clearing the tracklist stops playback
 
 ### Requirement: Move entries
-`tracklist_move` SHALL take `fromPosition` (integer from 0), `count` (integer from 1, default 1) and `toPosition` (integer from 0). It SHALL move the `count` entries starting at `fromPosition` so that the first of them ends up at `toPosition`, or at the end when `toPosition` is past the last valid position. It SHALL return `position` (where the first moved entry ended up), `count` and `version`.
+`tracklist_move` SHALL take `fromPosition` (integer from 0), `count` (integer from 1, default 1) and `toPosition` (integer from 0). It SHALL move the `count` entries starting at `fromPosition` so that the first of them ends up at `toPosition`. A `toPosition` past the end SHALL be treated as the end of the tracklist, as `tracklist_add` treats a `position` past the end, and SHALL NOT be an error. It SHALL return `position` (where the first moved entry ended up), `count` and `version`.
 
 #### Scenario: Move one entry to the top
 - **GIVEN** the tracklist holds 5 entries
@@ -190,18 +229,22 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **WHEN** `tracklist_move` is called with `fromPosition: 0` and `toPosition: 5`
 - **THEN** Mopidy is asked to move start 0, end 1, to position 5, and the result has `position: 4`
 
+#### Scenario: Move to a position past the end
+- **GIVEN** the tracklist holds 5 entries
+- **WHEN** `tracklist_move` is called with `fromPosition: 0` and `toPosition: 99`
+- **THEN** Mopidy is asked to move start 0, end 1, to position 5, and the result has `position: 4` and no `isError`
+
+#### Scenario: Move description explains positions past the end
+- **WHEN** a client lists tools
+- **THEN** the `tracklist_move` description, or its `toPosition` field description, says that a `toPosition` past the end moves the entries to the end
+
 ### Requirement: Moves outside the tracklist fail
-`tracklist_move` SHALL check the positions against the current tracklist length before moving. It SHALL fail with `isError: true`, and send no move, when the range reaches past the last entry, when `toPosition` is greater than the length, or when the tracklist is empty. The message SHALL state the length and suggest `tracklist_list`, or `tracklist_add` when the tracklist is empty.
+`tracklist_move` SHALL check the moved range against the current tracklist length before moving. It SHALL fail with a precondition error, and send no move, when the range reaches past the last entry or when the tracklist is empty. The message SHALL state the length and suggest `tracklist_list`, or `tracklist_add` when the tracklist is empty.
 
 #### Scenario: Move a range past the end
 - **GIVEN** the tracklist holds 5 entries
 - **WHEN** `tracklist_move` is called with `fromPosition: 4`, `count: 2` and `toPosition: 0`
 - **THEN** the result has `isError: true`, says the tracklist has 5 entries, suggests `tracklist_list`, and no move is sent to Mopidy
-
-#### Scenario: Move to a position past the end
-- **GIVEN** the tracklist holds 5 entries
-- **WHEN** `tracklist_move` is called with `fromPosition: 0` and `toPosition: 6`
-- **THEN** the result has `isError: true` naming `toPosition`, and no move is sent to Mopidy
 
 #### Scenario: Move in an empty tracklist
 - **GIVEN** the tracklist is empty
@@ -211,10 +254,10 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 #### Scenario: Mopidy rejects a move after a concurrent change
 - **GIVEN** the tracklist held 5 entries when checked, but Mopidy answers the move with the error type `AssertionError` and the message `end can not be larger than tracklist length`
 - **WHEN** `tracklist_move` is called with `fromPosition: 4` and `toPosition: 0`
-- **THEN** the result has `isError: true` and contains `end can not be larger than tracklist length`
+- **THEN** the result has `isError: true` and contains `end can not be larger than tracklist length`, and the move was sent exactly once
 
 ### Requirement: Shuffle entries
-`tracklist_shuffle` SHALL take `fromPosition` (integer from 0, default 0) and an optional `count` (integer from 1). It SHALL shuffle the `count` entries starting at `fromPosition`, or all entries from `fromPosition` to the end when `count` is omitted. It SHALL return `shuffledCount` and `version`. It SHALL fail with `isError: true`, and send no shuffle, when the tracklist is empty or the range reaches past the last entry.
+`tracklist_shuffle` SHALL take `fromPosition` (integer from 0, default 0) and an optional `count` (integer from 1). It SHALL shuffle the `count` entries starting at `fromPosition`, or all entries from `fromPosition` to the end when `count` is omitted. It SHALL return `shuffledCount` and `version`. It SHALL fail with a precondition error, and send no shuffle, when the tracklist is empty or the range reaches past the last entry.
 
 #### Scenario: Shuffle the whole tracklist
 - **GIVEN** the tracklist holds 5 entries
@@ -236,6 +279,11 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **WHEN** `tracklist_shuffle` is called with `fromPosition: 3` and `count: 5`
 - **THEN** the result has `isError: true`, says the tracklist has 5 entries, and no shuffle is sent to Mopidy
 
+#### Scenario: Shuffle starting past the end
+- **GIVEN** the tracklist holds 5 entries
+- **WHEN** `tracklist_shuffle` is called with `fromPosition: 5`
+- **THEN** the result has `isError: true`, says the tracklist has 5 entries, and no shuffle is sent to Mopidy
+
 #### Scenario: Shuffle an empty tracklist
 - **GIVEN** the tracklist is empty
 - **WHEN** `tracklist_shuffle` is called
@@ -246,7 +294,7 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **THEN** the `tracklist_shuffle` description says it reorders the tracklist once, and that `tracklist_set_options` with `random` plays in random order without reordering
 
 ### Requirement: Guard against concurrent tracklist changes
-`tracklist_add`, `tracklist_move` and `tracklist_shuffle` SHALL accept an optional `expectedVersion` (integer from 0). When given, the tool SHALL read the tracklist version first. If the version differs, the tool SHALL fail with `isError: true`, change nothing, name both versions, and suggest calling `tracklist_list` again.
+`tracklist_add`, `tracklist_move` and `tracklist_shuffle` SHALL accept an optional `expectedVersion` (integer from 0). When given, the tool SHALL read the tracklist version immediately before the change. If the version differs, the tool SHALL fail with a precondition error, change nothing, name both versions, and suggest calling `tracklist_list` again.
 
 #### Scenario: Stale expected version stops a move
 - **GIVEN** the tracklist version is 8
@@ -258,10 +306,33 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-659.wav"]`, `position: 0` and `expectedVersion: 7`
 - **THEN** Mopidy is asked to add the URI at position 0, and the result has no `isError`
 
+#### Scenario: Stale expected version stops an add
+- **GIVEN** the tracklist version is 8
+- **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-659.wav"]`, `position: 0` and `expectedVersion: 7`
+- **THEN** the result has `isError: true`, names versions 7 and 8, and no add is sent to Mopidy
+
 #### Scenario: Stale expected version stops a shuffle
 - **GIVEN** the tracklist version is 8
 - **WHEN** `tracklist_shuffle` is called with `expectedVersion: 7`
 - **THEN** the result has `isError: true` and no shuffle is sent to Mopidy
+
+### Requirement: Mutations report concurrent changes
+`tracklist_add`, `tracklist_remove`, `tracklist_clear`, `tracklist_move` and `tracklist_shuffle` SHALL read the tracklist version just before and just after their change. Mopidy adds exactly one per applied change, so when the version after is not the version before plus one, the result SHALL include a `warning` that names both versions, says another client also changed the tracklist, and suggests `tracklist_list`. Otherwise it SHALL have no `warning`.
+
+#### Scenario: Concurrent change during an add is reported
+- **GIVEN** the tracklist version is 7 before the add and 9 after it
+- **WHEN** `tracklist_add` is called with `uris: ["file:///music/tone-659.wav"]`
+- **THEN** the result has no `isError`, has `version: 9`, and has a `warning` that names versions 7 and 9 and suggests `tracklist_list`
+
+#### Scenario: Concurrent change during a move is reported
+- **GIVEN** the tracklist holds 5 entries, and the version is 7 before the move and 9 after it
+- **WHEN** `tracklist_move` is called with `fromPosition: 3` and `toPosition: 0`
+- **THEN** the result has no `isError` and has a `warning` that names versions 7 and 9
+
+#### Scenario: No warning when only this call changed the tracklist
+- **GIVEN** the tracklist version is 7 before the remove and 8 after it
+- **WHEN** `tracklist_remove` is called with `tlids: [1]` and tlid 1 is removed
+- **THEN** the result has `version: 8` and no `warning` key
 
 ### Requirement: Set playback options
 `tracklist_set_options` SHALL take optional booleans `random`, `repeat`, `single` and `consume`, at least one of which is required. It SHALL read the current options and send a Mopidy setter only for each option whose value differs. It SHALL return all four options as they are after the call and `changed`, the names of the options it changed.
