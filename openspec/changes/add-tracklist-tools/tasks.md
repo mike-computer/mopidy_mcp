@@ -30,8 +30,8 @@ Rules for every task:
   - `failOn` while offline rejects with `ConnectionError` and keeps the failure queued
 - [x] 1.5 Façades (D-C, D10): `src/mopidy/tracklist.ts` (`tracklistApi`, `TracklistCriteria`, `TracklistOptions`), `src/mopidy/playback.ts` (`playbackApi(...).getCurrentTlTrack()` only), `src/mopidy/playlists.ts` (`playlistsApi(...).lookup`, `.getUriSchemes` only), and `PlaylistModel` in `src/mopidy/models.ts`. Verify with `src/mopidy/tracklist.test.ts`, `src/mopidy/playback.test.ts` and `src/mopidy/playlists.test.ts` that each method sends the Mopidy method name and named params recorded by the fake:
   - `add(uris)` sends `{ uris }` without `at_position`, and `add(uris, 0)` sends `at_position: 0`
-  - `remove({ tlid: [1] })` sends `{ criteria: { tlid: [1] } }`, and `remove({ tlid: [1], uri: [] })` sends `{ criteria: { tlid: [1] } }`
-  - "remove refuses empty criteria": `remove({})`, `remove({ tlid: [] })`, `remove({ uri: [] })` and `remove({ tlid: [], uri: [] })` each reject, and `fake.calls` stays empty (R6)
+  - "remove sends the given criteria lists unchanged": `remove({ tlid: [1] })` sends `{ criteria: { tlid: [1] } }`, and `remove({ tlid: [1, 2], uri: ["file:///a"] })` sends both lists
+  - "remove refuses criteria that are empty or contain an empty list": `remove({})`, `remove({ tlid: [] })`, `remove({ uri: [] })`, `remove({ tlid: [], uri: [] })`, `remove({ tlid: [1], uri: [] })` and `remove({ tlid: [], uri: ["file:///a"] })` each reject, and `fake.calls` stays empty (R6; Mopidy ANDs the keys, so dropping an empty list would widen the removal)
   - `index()` sends `{}`, and `index(5)` sends `{ tlid: 5 }`
   - `shuffle(2)` sends `{ start: 2 }` with no `end` key, and `move(0, 1, 5)` sends `{ start: 0, end: 1, to_position: 5 }`
   - `getOptions()` sends the four getters, and `setOption("repeat", true)` sends `core.tracklist.set_repeat` with `{ value: true }`

@@ -28,18 +28,21 @@ describe("tracklistApi", () => {
     ]);
   });
 
-  it("remove sends the non-empty criteria lists", async () => {
+  it("remove sends the given criteria lists unchanged", async () => {
     const { fake, api } = setup();
     fake.respond("core.tracklist.remove", []);
     await api.remove({ tlid: [1] });
-    await api.remove({ tlid: [1], uri: [] });
     await api.remove({ uri: ["file:///a"] });
+    await api.remove({ tlid: [1, 2], uri: ["file:///a"] });
     expect(fake.calls).toEqual([
-      { method: "core.tracklist.remove", params: { criteria: { tlid: [1] } } },
       { method: "core.tracklist.remove", params: { criteria: { tlid: [1] } } },
       {
         method: "core.tracklist.remove",
         params: { criteria: { uri: ["file:///a"] } },
+      },
+      {
+        method: "core.tracklist.remove",
+        params: { criteria: { tlid: [1, 2], uri: ["file:///a"] } },
       },
     ]);
   });
@@ -49,15 +52,17 @@ describe("tracklistApi", () => {
     { tlid: [] },
     { uri: [] },
     { tlid: [], uri: [] },
+    { tlid: [1], uri: [] },
+    { tlid: [], uri: ["file:///a"] },
   ];
 
   it.each(emptyCriteria.map((criteria) => [criteria]))(
-    "remove refuses empty criteria: %j",
+    "remove refuses criteria that are empty or contain an empty list: %j",
     async (criteria) => {
       const { fake, api } = setup();
       fake.respond("core.tracklist.remove", []);
       await expect(api.remove(criteria)).rejects.toThrow(
-        "Refusing to send tracklist.remove without criteria",
+        "Refusing to send tracklist.remove with empty criteria",
       );
       expect(fake.calls).toEqual([]);
     },

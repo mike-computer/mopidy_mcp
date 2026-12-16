@@ -164,7 +164,7 @@ When Mopidy reports that the tracklist is full, `tracklist_add` SHALL fail with 
 - **THEN** the result has `isError: true`, contains `ValidationError: TracklistFull: not really`, and does not name `tracklist_clear`
 
 ### Requirement: Remove entries
-`tracklist_remove` SHALL take exactly one of `tlids` (1 to 200 integers from 1) or `uris` (1 to 50 URIs). It SHALL remove every entry with one of those tlids or URIs, and SHALL return `removed` (the first 50 removed entries, compact), `removedCount`, `notFound` (the given tlids or URIs that matched no entry, in input order) and `version`. It SHALL never send Mopidy a remove request without at least one non-empty list of tlids or URIs.
+`tracklist_remove` SHALL take exactly one of `tlids` (1 to 200 integers from 1) or `uris` (1 to 50 URIs). It SHALL remove every entry with one of those tlids or URIs, and SHALL return `removed` (the first 50 removed entries, compact), `removedCount`, `notFound` (the given tlids or URIs that matched no entry, in input order) and `version`. It SHALL never send Mopidy a remove request with empty criteria or with an empty list of tlids or URIs.
 
 #### Scenario: Remove entries by tlid
 - **GIVEN** the tracklist holds tlids 1, 2 and 3

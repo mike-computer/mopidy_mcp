@@ -277,9 +277,9 @@ Alternative considered: `tracklist_shuffle` with `destructiveHint: false`, since
   - `uris` (optional): `urisField(description, 50)`. Description: "Remove every entry with one of these track URIs."
   - A `refine` requires exactly one of the two, with the message "Provide exactly one of tlids or uris." The tool description says so too.
 - **Calls**: the pre-read `getVersion()`; then `remove({ tlid: tlids })` or `remove({ uri: uris })` through the `tracklistApi.remove(criteria: TracklistCriteria)` guard (D10); then the post-read `getVersion()`. Each is its own `client.call` (D11).
-- **Empty-criteria guard (R6)**: the zod `min(1)` and the refine rule out empty criteria at the tool. As a second line of defence, the façade's `remove` drops empty lists and throws a plain `Error` before sending when none remains (D-C). Tests assert that `tlids: []` and `uris: []` send nothing, at the tool and at the façade.
+- **Empty-criteria guard (R6)**: the zod `min(1)` and the refine rule out empty criteria at the tool. As a second line of defence, the façade's `remove` throws a plain `Error` before sending when the criteria are `{}` or any given list is empty; it never drops a list (D-C). Tests assert that `tlids: []` and `uris: []` send nothing, at the tool and at the façade.
 - **Output**: `{ removed: TlTrack[] (first 50), removedCount, notFound: (number | string)[], version, warning?: string }`. `notFound` lists the input tlids or URIs, in input order, with no removed entry carrying that tlid or `track.uri`. Here the result can be mapped back, because Mopidy matches `track.uri` exactly.
-- **Nothing removed**: throw `notInTracklistError("remove from the tracklist", tlids ?? uris)` (D10). Its message says the entry may already have been removed and suggests `tracklist_list`.
+- **Nothing removed**: throw `notInTracklistError("remove from the tracklist", [...new Set(tlids ?? uris)])` (D10), so a repeated item is named once. Its message says the entry may already have been removed and suggests `tracklist_list`.
   - Alternative considered: success with `removedCount: 0`. Rejected: an agent removing what is not there usually holds stale tlids, and an error makes it re-list. A retry after a timeout also gets this error, and its wording ("may already have been removed") covers that case.
   - Mopidy has still bumped the version (R5), so the error does not claim that nothing changed.
 - **Description** (draft): "Remove entries from the Mopidy tracklist, either by tlid (from tracklist_list) or every entry with one of the given track URIs. Provide exactly one of tlids or uris. Returns the removed entries (up to 50), their count, the tlids or URIs that matched nothing, and the new version. Removing the entry that is playing leaves no current entry; use the playback tools to start another."
@@ -363,7 +363,7 @@ Additions to the library S-files and new façade files, named so the other Wave 
     | Builder | `reason` | `nextStep` |
     |---|---|---|
     | `emptyTracklistError(operation)` | `the tracklist is empty` | `Add tracks with tracklist_add first.` |
-    | `positionOutOfRangeError(operation, problem, length)` (`length >= 1`; callers check for an empty tracklist first) | `<problem>, but the tracklist has <length> entries (positions 0 to <length - 1>)` | `Nothing was changed; call tracklist_list for the current positions, then retry.` |
+    | `positionOutOfRangeError(operation, problem, length)` (`length >= 1`; callers check for an empty tracklist first) | `<problem>, but the tracklist has <length> entries (positions 0 to <length - 1>)`; for `length` 1: `<problem>, but the tracklist has 1 entry (position 0)` | `Nothing was changed; call tracklist_list for the current positions, then retry.` |
     | `notInTracklistError(operation, items: readonly (number \| string)[])` | `no tracklist entry matches <items>; it may already have been removed, by you or another client` | `Call tracklist_list for the current entries.` |
     | `tracklistChangedError(operation, expectedVersion, actualVersion)` | `the tracklist changed since version <e> (it is now version <a>), so positions you read may be stale` | `Nothing was changed; call tracklist_list and retry with the new positions and version.` |
     | `tracklistFullError(operation)` | `the tracklist is full (Mopidy's core/max_tracklist_length setting), and some of the tracks may have been added` | `Remove entries with tracklist_remove or tracklist_clear, call tracklist_list, then retry.` |
@@ -382,7 +382,7 @@ Additions to the library S-files and new façade files, named so the other Wave 
     - `export interface TracklistOptions { random: boolean; repeat: boolean; single: boolean; consume: boolean }`. It is not a Mopidy model, so it does not go in `models.ts`.
     - `tracklistApi(mopidy)` with:
       - `add(uris: readonly string[], atPosition?: number): Promise<TlTrackModel[]>`, which sends `{ uris }` and `at_position` only when given
-      - `remove(criteria: TracklistCriteria): Promise<TlTrackModel[]>`. **Guard**: it drops empty lists and throws a plain `Error("Refusing to send tracklist.remove without criteria")` before sending when no non-empty list remains. That covers `{}`, `{ tlid: [] }`, `{ uri: [] }` and `{ tlid: [], uri: [] }` (R6).
+      - `remove(criteria: TracklistCriteria): Promise<TlTrackModel[]>`. **Guard**: it throws a plain `Error("Refusing to send tracklist.remove with empty criteria")` before sending when the criteria are `{}` or any given list is empty, and otherwise sends the lists unchanged. That covers `{}`, `{ tlid: [] }`, `{ uri: [] }`, `{ tlid: [], uri: [] }` and mixed cases such as `{ tlid: [1], uri: [] }` (R6). Mopidy's `filter` combines the keys with AND, so `{ tlid: [1], uri: [] }` matches nothing; dropping the empty list would widen it to removing tlid 1.
       - `clear(): Promise<void>`, `move(start, end, toPosition): Promise<void>`, `shuffle(start, end?): Promise<void>` (`end` sent only when given)
       - `slice(start, end): Promise<TlTrackModel[]>`
       - `getLength(): Promise<number>`, `getVersion(): Promise<number>`
@@ -473,7 +473,7 @@ Every piece is a few lines on top of mopidy.js, zod and the library helpers.
 - [`expectedVersion` is not atomic] → It catches changes made while the agent was thinking, not changes made within the one round trip between the pre-read and the mutation. The `warning` (D11) reports such a change after the fact, but cannot undo a move or shuffle applied to shifted positions. A true guard would need Mopidy support.
 - [Post-mutation version window] → The warning compares two reads around the mutation. A change by another client inside that window is always reported, but the agent cannot tell whether it came before or after its own change. The message therefore asks it to re-list rather than describing what happened. A Mopidy restart in the window also triggers it (`after < before`), which is the right advice.
 - [Version resets on a Mopidy restart (R11)] → An old `expectedVersion` can match by chance after a restart. That is rare, and the result is the same as without the guard.
-- [Mopidy's remove bug (R6)] → Guarded twice: by the zod schema and by the façade dropping empty lists and refusing to send. If Mopidy fixes it, nothing changes here.
+- [Mopidy's remove bug (R6)] → Guarded twice: by the zod schema and by the façade refusing to send `{}` or any empty list. If Mopidy fixes it, nothing changes here.
 - [Failed playlist lookups on backends whose playlist scheme also names tracks] → With Mopidy-Spotify enabled, every `spotify:track:` URI in an add costs one failed Spotify Web API playlist request and one error line in the Mopidy log (R14). The result is correct (the URI is passed through), only slower. The `as_list` alternative in D4 can replace the filter inside `expandPlaylistUris` later without changing the tool contract. Flagged for the lead.
 - [Large stored playlists] → A playlist of thousands of tracks becomes one `tracklist.add` with thousands of URIs. Mopidy looks each one up again (R14), which can exceed `callTimeoutMs` on slow backends. The timeout says the add may have been applied, and Mopidy's own `max_tracklist_length` still applies (T20). No extra cap: a cap would make "play my 2000-track playlist" impossible.
 - [Two requests added to every `tracklist_add`] → The playlist-scheme request is always sent, and the version pre-read too. Both are a few bytes on the open WebSocket.
@@ -485,6 +485,10 @@ Every piece is a few lines on top of mopidy.js, zod and the library helpers.
 ## Migration Plan
 
 None for users: the tools are new and additive. Internal changes are behaviour-preserving: `paginate` is refactored onto `pageNextOffset`, `quoteUris` becomes `quoteItems`, and `MopidyServerError` gains an optional field. The existing tests in `src/tools/pagination.test.ts`, `src/mopidy/errors.test.ts` and `src/mopidy/client.test.ts` must pass unchanged.
+
+## Review notes
+
+- PR #15 review: the façade's `remove` guard used to drop empty lists, which widened an AND match (`{ tlid: [1, 2], uri: [] }` matches nothing in Mopidy, but was sent as `{ tlid: [1, 2] }`). It now refuses any empty list (D10). The tool never sends both lists, so its behaviour is unchanged. Also from review: `positionOutOfRangeError` says "1 entry (position 0)" for a one-entry tracklist, and `notInTracklistError` names repeated items once.
 
 ## Open Questions
 

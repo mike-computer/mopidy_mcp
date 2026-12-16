@@ -5,7 +5,11 @@
 import { controller, type Mopidy } from "./lib.js";
 import type { TlTrackModel } from "./models.js";
 
-/** `core.tracklist.remove` criteria: entries matching any of the tlids or URIs. */
+/**
+ * `core.tracklist.remove` criteria. Mopidy combines the keys with AND: an entry
+ * is removed only if its tlid is in `tlid` and its URI is in `uri` (each key
+ * that is present). Within one list, any value matches.
+ */
 export type TracklistCriteria = { tlid?: number[]; uri?: string[] };
 
 /** The four tracklist playback options. Not a Mopidy model. */
@@ -20,9 +24,10 @@ export interface TracklistApi {
   /** `core.tracklist.add`; `at_position` is sent only when given. Returns the new entries. */
   add(uris: readonly string[], atPosition?: number): Promise<TlTrackModel[]>;
   /**
-   * `core.tracklist.remove`; returns the removed entries. Refuses to send
-   * criteria without a non-empty list: Mopidy 4.0.5 then removes every other
-   * entry (design.md R6).
+   * `core.tracklist.remove`; returns the removed entries. Throws before
+   * sending when the criteria are `{}` or any given list is empty: Mopidy
+   * 4.0.5 removes every other entry for empty criteria (design.md R6), and
+   * dropping an empty list would widen an AND match that removes nothing.
    */
   remove(criteria: TracklistCriteria): Promise<TlTrackModel[]>;
   clear(): Promise<void>;
@@ -57,13 +62,17 @@ export function tracklistApi(mopidy: Mopidy): TracklistApi {
         ...(atPosition === undefined ? {} : { at_position: atPosition }),
       })) as unknown as TlTrackModel[],
     remove: async (criteria) => {
-      const sent: TracklistCriteria = {};
-      if (criteria.tlid !== undefined && criteria.tlid.length > 0)
-        sent.tlid = [...criteria.tlid];
-      if (criteria.uri !== undefined && criteria.uri.length > 0)
-        sent.uri = [...criteria.uri];
-      if (Object.keys(sent).length === 0)
-        throw new Error("Refusing to send tracklist.remove without criteria");
+      const lists = [criteria.tlid, criteria.uri].filter(
+        (list) => list !== undefined,
+      );
+      if (lists.length === 0 || lists.some((list) => list.length === 0))
+        throw new Error(
+          "Refusing to send tracklist.remove with empty criteria",
+        );
+      const sent: TracklistCriteria = {
+        ...(criteria.tlid === undefined ? {} : { tlid: [...criteria.tlid] }),
+        ...(criteria.uri === undefined ? {} : { uri: [...criteria.uri] }),
+      };
       return (await tracklist().remove({
         // mopidy.js types the values as strings; Mopidy 4 needs int tlids.
         criteria: sent as unknown as Record<string, string[]>,
