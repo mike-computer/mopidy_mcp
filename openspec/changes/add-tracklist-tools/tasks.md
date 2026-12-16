@@ -39,7 +39,7 @@ Rules for every task:
   - `playlistsApi.lookup("m3u:a.m3u8")` sends `core.playlists.lookup` with `{ uri: "m3u:a.m3u8" }`, and `getUriSchemes()` sends `core.playlists.get_uri_schemes`
 
   `pnpm depcruise` must pass (only `src/mopidy/**` imports `mopidy`).
-- [ ] 1.6 `expandPlaylistUris(client, uris)` in `src/tools/uri.ts` (D-D, D4, D10). Its spec scenarios are tool-level and covered in task 2.5; here, verify the helper with new cases in `src/tools/uri.test.ts`:
+- [x] 1.6 `expandPlaylistUris(client, uris)` in `src/tools/uri.ts` (D-D, D4, D10). Its spec scenarios are tool-level and covered in task 2.5; here, verify the helper with new cases in `src/tools/uri.test.ts`:
   - "expandPlaylistUris replaces a stored playlist by its track URIs in order": input `[file A, m3u:mix]`, where `m3u:mix` holds `[B, C, B]`, gives `[A, B, C, B]`
   - "expandPlaylistUris keeps a URI that lookup returns null for": `m3u:gone` stays in place
   - "expandPlaylistUris reports empty playlists once": `[m3u:empty, m3u:empty]` gives `uris: []` and `emptyPlaylists: ["m3u:empty"]`

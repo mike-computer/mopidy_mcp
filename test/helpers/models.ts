@@ -4,6 +4,7 @@ import type {
   AlbumModel,
   ArtistModel,
   ImageModel,
+  PlaylistModel,
   RefModel,
   SearchResultModel,
   TrackModel,
@@ -80,4 +81,15 @@ export function image(
   height: number | null = null,
 ): ImageModel {
   return { __model__: "Image", uri, width, height };
+}
+
+/** A stored playlist as m3u returns it: tracks with only `uri` and `name`. */
+export function playlist(uri: string, trackUris: string[]): PlaylistModel {
+  return {
+    __model__: "Playlist",
+    uri,
+    name: uri,
+    tracks: trackUris.map((trackUri) => track({ uri: trackUri })),
+    last_modified: null,
+  };
 }
