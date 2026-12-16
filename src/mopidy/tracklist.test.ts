@@ -161,4 +161,16 @@ describe("tracklistApi", () => {
     await api.setOption(name, false);
     expect(fake.calls).toEqual([{ method, params: { value: false } }]);
   });
+
+  it("getNextTlid and getPreviousTlid send their method without params", async () => {
+    const { fake, api } = setup();
+    fake.respond("core.tracklist.get_next_tlid", 11);
+    fake.respond("core.tracklist.get_previous_tlid", null);
+    await expect(api.getNextTlid()).resolves.toBe(11);
+    await expect(api.getPreviousTlid()).resolves.toBeNull();
+    expect(fake.calls).toEqual([
+      { method: "core.tracklist.get_next_tlid", params: undefined },
+      { method: "core.tracklist.get_previous_tlid", params: undefined },
+    ]);
+  });
 });

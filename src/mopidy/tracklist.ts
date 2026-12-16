@@ -42,6 +42,10 @@ export interface TracklistApi {
   index(tlid?: number): Promise<number | null>;
   /** The tlid played when the current track ends; null if playback will stop. */
   getEotTlid(): Promise<number | null>;
+  /** The tlid `next` would change to; with no current track, the first tlid. */
+  getNextTlid(): Promise<number | null>;
+  /** The tlid `previous` would change to; the current one with repeat, random or consume on. */
+  getPreviousTlid(): Promise<number | null>;
   getOptions(): Promise<TracklistOptions>;
   setOption(name: keyof TracklistOptions, value: boolean): Promise<void>;
 }
@@ -89,6 +93,8 @@ export function tracklistApi(mopidy: Mopidy): TracklistApi {
     getVersion: () => tracklist().getVersion(),
     index: (tlid) => tracklist().index(tlid === undefined ? {} : { tlid }),
     getEotTlid: () => tracklist().getEotTlid(),
+    getNextTlid: () => tracklist().getNextTlid(),
+    getPreviousTlid: () => tracklist().getPreviousTlid(),
     getOptions: async () => {
       const [random, repeat, single, consume] = await Promise.all([
         tracklist().getRandom(),

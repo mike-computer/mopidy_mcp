@@ -36,7 +36,7 @@ A tool call made while not connected SHALL wait up to 5 seconds for the connecti
 - **THEN** after about 5 seconds the result has `isError: true` with an offline message, and the request is never sent to Mopidy afterwards
 
 ### Requirement: Per-call timeout
-Every request to Mopidy SHALL fail with a timeout error result if no response arrives within the call timeout. The default is 15000 ms, configurable via `--call-timeout-ms`. A response arriving after the timeout SHALL be ignored.
+Every request to Mopidy SHALL fail with a timeout error result if no response arrives within the call timeout. The default is 15000 ms, configurable via `--call-timeout-ms`. A tool requirement MAY give a named command a longer timeout; that command then uses the longer one. A response arriving after the timeout SHALL be ignored.
 
 #### Scenario: Mopidy never answers
 - **GIVEN** the connection is open but Mopidy does not respond to a request

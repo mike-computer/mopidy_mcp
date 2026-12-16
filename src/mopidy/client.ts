@@ -119,20 +119,24 @@ export class MopidyClient {
 
   /**
    * Runs one Mopidy request. Waits up to connectWaitMs for the connection,
-   * then applies the call timeout. Never retries: Mopidy calls are not
-   * idempotent in general.
+   * then applies the call timeout, or `options.timeoutMs` for this request
+   * when given. Never retries: Mopidy calls are not idempotent in general.
    */
-  async call<T>(request: (mopidy: Mopidy) => Promise<T>): Promise<T> {
+  async call<T>(
+    request: (mopidy: Mopidy) => Promise<T>,
+    options: { timeoutMs?: number } = {},
+  ): Promise<T> {
     if (!this.isOnline()) {
       await this.waitForOnline();
     }
 
+    const timeoutMs = options.timeoutMs ?? this.callTimeoutMs;
     const pending = request(this.mopidy);
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        reject(new MopidyTimeoutError(this.callTimeoutMs));
-      }, this.callTimeoutMs);
+        reject(new MopidyTimeoutError(timeoutMs));
+      }, timeoutMs);
     });
     // A request that loses the race may still settle later; observe it so a
     // late rejection is not reported as unhandled.

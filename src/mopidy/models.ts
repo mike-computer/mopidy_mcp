@@ -79,3 +79,12 @@ export interface PlaylistModel {
   tracks: TrackModel[];
   last_modified: number | null;
 }
+
+/** `core.playback.get_state`; Mopidy 4 validates against these three values. */
+export type PlaybackStateModel = "playing" | "paused" | "stopped";
+
+/**
+ * One `core.history.get_history` entry, newest first: when the track started
+ * playing (milliseconds since the Unix epoch) and a Ref of type `track`.
+ */
+export type HistoryEntryModel = readonly [timestampMs: number, ref: RefModel];

@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { Config } from "./config.js";
 import type { MopidyClient } from "./mopidy/client.js";
 import { libraryTools } from "./tools/library.js";
+import { playbackTools } from "./tools/playback.js";
 import { mixerTools } from "./tools/mixer.js";
 import { playlistsTools } from "./tools/playlists.js";
 import { registerTools, type Tool } from "./tools/registry.js";
@@ -17,6 +18,7 @@ export const ALL_TOOLS: readonly Tool[] = [
   ...serverTools,
   ...libraryTools,
   ...tracklistTools,
+  ...playbackTools,
   ...mixerTools,
   ...playlistsTools,
 ];

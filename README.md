@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
 
-> Status: early development. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete); playback tools are coming.
+> Status: early development. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `playback` tools (status, play, pause, stop, next, previous, seek, history), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete).
 
 ## Requirements
 
@@ -113,6 +113,14 @@ Flags take precedence over environment variables.
 | `tracklist_move`          | `tracklist` | no        | Move one entry or a block of entries to a new position.                                              |
 | `tracklist_shuffle`       | `tracklist` | no        | Shuffle the whole tracklist or a range of it once.                                                   |
 | `tracklist_set_options`   | `tracklist` | no        | Set the random, repeat, single and consume options.                                                  |
+| `playback_get_status`     | `playback`  | yes       | State, current track with tlid, position and stream title.                                           |
+| `playback_play`           | `playback`  | no        | Play a track by tlid, or resume or start the tracklist; waits for playback to start.                 |
+| `playback_pause`          | `playback`  | no        | Pause playback, keeping the position.                                                                |
+| `playback_stop`           | `playback`  | no        | Stop playback; with consume on, Mopidy removes the stopped track.                                    |
+| `playback_next`           | `playback`  | no        | Skip to the next track, keeping the state; fails at the end instead of stopping.                     |
+| `playback_previous`       | `playback`  | no        | Go back to the previous track, keeping the state; fails at the start.                                |
+| `playback_seek`           | `playback`  | no        | Seek within the current track while playing or paused.                                               |
+| `playback_get_history`    | `playback`  | yes       | Recently played tracks, newest first, with their start times.                                        |
 | `mixer_get_state`         | `mixer`     | yes       | Volume (0-100) and mute state; null when Mopidy cannot report them.                                  |
 | `mixer_set_state`         | `mixer`     | no        | Set an absolute or relative volume and/or mute; returns the state read back.                         |
 | `playlists_list`          | `playlists` | yes       | Stored playlists of every backend, paginated, and the URI schemes that store playlists.              |

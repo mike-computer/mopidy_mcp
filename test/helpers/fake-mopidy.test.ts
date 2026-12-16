@@ -307,6 +307,120 @@ describe("FakeMopidy tracklist, playback and playlists", () => {
   });
 });
 
+describe("FakeMopidy playback, history and hangOn", () => {
+  it("returns a scripted core.playback.seek answer and records it with its params", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.playback.seek", true);
+    await expect(fake.playback.seek({ time_position: 1000 })).resolves.toBe(
+      true,
+    );
+    expect(fake.calls).toEqual([
+      { method: "core.playback.seek", params: { time_position: 1000 } },
+    ]);
+  });
+
+  it("routes every added playback and tracklist method under its Mopidy name", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    const playback = {
+      play: "play",
+      pause: "pause",
+      stop: "stop",
+      next: "next",
+      previous: "previous",
+      seek: "seek",
+      getState: "get_state",
+      getTimePosition: "get_time_position",
+      getStreamTitle: "get_stream_title",
+    } as const;
+    const tracklist = {
+      getNextTlid: "get_next_tlid",
+      getPreviousTlid: "get_previous_tlid",
+    } as const;
+    for (const name of Object.values(playback))
+      fake.respond(`core.playback.${name}`, null);
+    for (const name of Object.values(tracklist))
+      fake.respond(`core.tracklist.${name}`, null);
+    fake.respond("core.history.get_history", []);
+    for (const key of Object.keys(playback) as (keyof typeof playback)[])
+      await fake.playback[key]();
+    for (const key of Object.keys(tracklist) as (keyof typeof tracklist)[])
+      await fake.tracklist[key]();
+    await fake.history.getHistory();
+    expect(fake.sent).toEqual([
+      ...Object.values(playback).map((name) => `core.playback.${name}`),
+      ...Object.values(tracklist).map((name) => `core.tracklist.${name}`),
+      "core.history.get_history",
+    ]);
+    expect(fake.unexpectedCalls).toEqual([]);
+  });
+
+  it("records an unscripted core.history.get_history in unexpectedCalls", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    await expect(fake.history.getHistory()).rejects.toThrow(
+      "core.history.get_history",
+    );
+    expect(fake.unexpectedCalls).toEqual([
+      { method: "core.history.get_history", params: undefined },
+    ]);
+  });
+
+  it("hangOn hangs only the named method", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.playback.get_state", "stopped");
+    fake.respond("core.playback.play", null);
+    fake.hangOn("core.playback.play");
+    await expect(fake.playback.getState()).resolves.toBe("stopped");
+    const hung = fake.playback.play({});
+    expect(fake.pendingCount).toBe(1);
+    expect(fake.calls).toEqual([
+      { method: "core.playback.get_state", params: undefined },
+      { method: "core.playback.play", params: {} },
+    ]);
+    fake.releaseHung();
+    await expect(hung).resolves.toBeNull();
+    await expect(fake.playback.play({})).resolves.toBeNull();
+    expect(fake.pendingCount).toBe(0);
+  });
+
+  it("goOffline rejects a call hung by hangOn", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.playback.next", null);
+    fake.hangOn("core.playback.next");
+    const hung = fake.playback.next();
+    fake.goOffline();
+    await expect(hung).rejects.toBeInstanceOf(ConnectionError);
+  });
+
+  it("hangOn while offline keeps the hang queued", async () => {
+    const fake = new FakeMopidy();
+    fake.respond("core.playback.play", null);
+    fake.hangOn("core.playback.play");
+    await expect(fake.playback.play({})).rejects.toBeInstanceOf(
+      ConnectionError,
+    );
+    fake.goOnline();
+    void fake.playback.play({});
+    expect(fake.pendingCount).toBe(1);
+  });
+
+  it("failOn takes precedence over hangOn", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.playback.play", null);
+    fake.hangOn("core.playback.play");
+    fake.failOn("core.playback.play", "boom");
+    await expect(fake.playback.play({})).rejects.toThrow("boom");
+    expect(fake.pendingCount).toBe(0);
+    void fake.playback.play({});
+    expect(fake.pendingCount).toBe(1);
+  });
+});
+
 describe("FakeMopidy mixer and playlist writes", () => {
   it("answers a scripted core.mixer.get_volume", async () => {
     const fake = new FakeMopidy();
