@@ -40,10 +40,54 @@ Every behaviour change goes through OpenSpec before code. Pure refactors, depend
 ## Guardrails against common agent mistakes
 
 - **Verify APIs, don't recall them.** Before using any library API, read it in `node_modules/<pkg>/**/*.d.ts` or source at the installed version. The MCP SDK is the **v2 split-package** line (`@modelcontextprotocol/server`, `@modelcontextprotocol/node`, `@modelcontextprotocol/client`), not the legacy `@modelcontextprotocol/sdk`; v1 examples from memory are wrong here. mopidy.js 1.x uses named-params objects and its types describe Mopidy 3.0.2, so check Mopidy 4 shapes with `core.describe` on the dev server.
-- **Dependencies.** Prefer what the SDK, mopidy.js, zod or Node already provide. Ask the user before adding a dependency. When you add one, take the current version from `npm view <pkg> version`, not memory.
+- **Dependencies.** Prefer what the SDK, mopidy.js, zod or Node already provide, then a well-maintained library. Don't hand-write what a library already does unless the piece is tiny. Adding a dependency is the agent's call (no need to ask): take the current version from `npm view <pkg> version`, not memory, check its maintenance and license, and justify it in the change's `design.md`.
 - **Scope.** Build only what the change's specs/design/tasks ask for. No speculative options, abstractions or "while I'm here" edits.
 - **Real failures.** Mopidy can be offline, reconnecting, slow, or not support an operation for a given backend. Design and test those paths (see the failure-mode table rule in `openspec/config.yaml`).
 - **Unclear?** Ask, or write `[NEEDS CLARIFICATION: ...]` in the artifact. Don't guess.
+
+## Multi-agent workflow
+
+Development runs as one **lead** session that orchestrates the subagents in `.claude/agents/`. The lead owns `openspec/ROADMAP.md` (waves, change status, open questions) and is the only one that merges.
+
+| Agent           | Model / effort | Writes            | Job                                                  |
+| --------------- | -------------- | ----------------- | ---------------------------------------------------- |
+| `spec-writer`   | opus / high    | `openspec/` only  | Writes one OpenSpec change from real API evidence    |
+| `spec-reviewer` | opus / high    | nothing           | Challenges a change's artifacts before code          |
+| `implementer`   | opus / medium  | code, tests, docs | Implements a change test-first and opens the PR      |
+| `code-reviewer` | opus / high    | nothing           | Finds bugs in a PR diff against its specs            |
+| `verifier`      | sonnet / high  | nothing           | Runs the OpenSpec verify checklist on a PR           |
+| `scout`         | haiku / low    | nothing           | Quick lookups (`core.describe`, `.d.ts`, call sites) |
+
+Pipeline per change: spec-writer, then spec-reviewer (at most 2 rounds), then lead approval, then implementer, then code-reviewer and verifier in parallel, then fixes, then archive, CI green and the lead merges (squash).
+
+**Branch protocol.** Each change lives on branch `change/<change-id>`, worked on in an isolated git worktree:
+
+- **Writers** (spec-writer, implementer):
+  - Start from `origin/main` or `origin/change/<id>`.
+  - Run `pnpm install --frozen-lockfile` in a fresh worktree.
+  - Commit with Conventional Commits.
+  - Push.
+  - Finish with `git switch --detach` so the next agent can check the branch out.
+- **Read-only agents** use `git fetch && git switch --detach origin/change/<id>`.
+- Never push to `main`, never force-push a branch someone else may hold, never use `--no-verify`.
+
+**Decide yourself:**
+
+- naming within the conventions
+- internal design
+- dependencies
+- test structure
+- review fixes
+
+**Escalate to the lead** (who batches questions for the user):
+
+- a breaking change to a published tool
+- work outside `openspec/ROADMAP.md`
+- a spec that conflicts with real Mopidy behaviour in a user-visible way
+- anything needing accounts, secrets or publishing
+- a task that still fails after two honest attempts
+
+Report escalations as a `BLOCKED:` line in your final message with the question and your recommended answer.
 
 ## Code rules (most are enforced by tooling)
 

@@ -10,3 +10,6 @@ coverage/
 # Local Mopidy credentials
 dev/mopidy/secrets.conf
 dev/mopidy/yt_cookies.txt
+
+# Agent worktrees
+.claude/worktrees/
