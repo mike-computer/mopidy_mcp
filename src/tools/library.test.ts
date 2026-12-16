@@ -772,3 +772,24 @@ describe("library_get_images", () => {
     });
   });
 });
+
+describe("library toolset", () => {
+  it("Library tools available in read-only mode", async () => {
+    const client = await setup(["--read-only"]);
+    const { tools } = await client.listTools();
+    const library = tools.filter((tool) => tool.name.startsWith("library_"));
+    expect(library.map((tool) => tool.name)).toEqual([
+      "library_browse",
+      "library_search",
+      "library_lookup",
+      "library_get_images",
+    ]);
+    for (const tool of library) {
+      expect(tool.annotations, tool.name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      });
+    }
+  });
+});
