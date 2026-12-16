@@ -4,3 +4,4 @@ pnpm-lock.yaml
 .agents
 .claude
 openspec
+test/__snapshots__

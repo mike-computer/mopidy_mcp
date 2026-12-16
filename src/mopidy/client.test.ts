@@ -1,0 +1,306 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
+import { MopidyClient } from "./client.js";
+import {
+  MopidyConnectionLostError,
+  MopidyOfflineError,
+  MopidyServerError,
+  MopidyTimeoutError,
+} from "./errors.js";
+import type { Mopidy } from "./lib.js";
+
+const URL = "ws://mopidy.test:6680/mopidy/ws";
+
+function setup(options: { callTimeoutMs?: number } = {}) {
+  let fake!: FakeMopidy;
+  const client = new MopidyClient({
+    url: URL,
+    callTimeoutMs: options.callTimeoutMs ?? 15000,
+    createMopidy: (mopidyOptions) => {
+      fake = new FakeMopidy(
+        mopidyOptions as unknown as Record<string, unknown>,
+      );
+      return fake as unknown as Mopidy;
+    },
+  });
+  return { client, fake };
+}
+
+const getVersion = (m: Mopidy) => m.getVersion();
+
+describe("MopidyClient", () => {
+  const unhandled = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    process.on("unhandledRejection", unhandled);
+  });
+
+  afterEach(() => {
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    unhandled.mockReset();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("creates mopidy.js with bounded backoff and a stderr console", () => {
+    const { fake } = setup();
+    expect(fake.options).toMatchObject({
+      webSocketUrl: URL,
+      autoConnect: true,
+      backoffDelayMin: 1000,
+      backoffDelayMax: 30000,
+    });
+    expect(fake.options.console).toBeDefined();
+    expect(fake.options.console).not.toBe(globalThis.console);
+  });
+
+  describe("connection state (F1, F2, F7)", () => {
+    it("Mopidy down at startup: constructing the client does not throw and reports offline", () => {
+      const { client } = setup();
+      expect(client.isOnline()).toBe(false);
+      expect(client.url).toBe(URL);
+    });
+
+    it("Connection comes up during the wait", async () => {
+      const { client, fake } = setup();
+      const result = client.call(getVersion);
+      await vi.advanceTimersByTimeAsync(1000);
+      fake.goOnline();
+      await expect(result).resolves.toBe("4.0.0");
+      expect(fake.sent).toEqual(["core.get_version"]);
+    });
+
+    it("Still offline after the wait", async () => {
+      const { client, fake } = setup();
+      const result = client.call(getVersion);
+      const assertion =
+        expect(result).rejects.toBeInstanceOf(MopidyOfflineError);
+      await vi.advanceTimersByTimeAsync(5000);
+      await assertion;
+      await expect(result).rejects.toThrow(URL);
+      fake.goOnline();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fake.sent).toEqual([]);
+    });
+
+    it("Mopidy restarts", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      expect(client.isOnline()).toBe(true);
+      fake.goOffline();
+      expect(client.isOnline()).toBe(false);
+      fake.goOnline();
+      expect(client.isOnline()).toBe(true);
+      await expect(client.call(getVersion)).resolves.toBe("4.0.0");
+    });
+
+    it("logs connection state changes to stderr", () => {
+      const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      const { fake } = setup();
+      fake.goOnline();
+      fake.goOffline();
+      fake.emit("reconnectionPending", { timeToAttempt: 2000 });
+      const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(output).toContain(`Connected to Mopidy at ${URL}`);
+      expect(output).toContain("Disconnected from Mopidy");
+      expect(output).toContain("2000 ms");
+    });
+  });
+
+  describe("per-call timeout and error mapping (F3, F4, F5, F6)", () => {
+    it("Mopidy never answers", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 2000 });
+      fake.goOnline();
+      fake.hangNext();
+      const result = client.call(getVersion);
+      const assertion =
+        expect(result).rejects.toBeInstanceOf(MopidyTimeoutError);
+      await vi.advanceTimersByTimeAsync(2000);
+      await assertion;
+    });
+
+    it("Late response", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 2000 });
+      fake.goOnline();
+      fake.hangNext();
+      const late = client.call(getVersion);
+      const assertion = expect(late).rejects.toBeInstanceOf(MopidyTimeoutError);
+      await vi.advanceTimersByTimeAsync(2000);
+      await assertion;
+      fake.version = "late";
+      fake.releaseHung();
+      fake.version = "4.2.0";
+      await expect(client.call(getVersion)).resolves.toBe("4.2.0");
+    });
+
+    it("Late failure after a timeout causes no unhandled rejection", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 2000 });
+      fake.goOnline();
+      fake.hangNext();
+      const result = client.call(getVersion);
+      const assertion =
+        expect(result).rejects.toBeInstanceOf(MopidyTimeoutError);
+      await vi.advanceTimersByTimeAsync(2000);
+      await assertion;
+      fake.goOffline();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    it("Drop mid-call", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.hangNext();
+      const result = client.call(getVersion);
+      await vi.advanceTimersByTimeAsync(10);
+      fake.goOffline();
+      await expect(result).rejects.toBeInstanceOf(MopidyConnectionLostError);
+      fake.goOnline();
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(fake.sent).toEqual(["core.get_version"]);
+    });
+
+    it("Mopidy rejects a request", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Invalid URI 'foo:bar'");
+      const result = client.call(getVersion);
+      await expect(result).rejects.toBeInstanceOf(MopidyServerError);
+      await expect(client.call(getVersion)).resolves.toBe("4.0.0");
+    });
+
+    it("maps Mopidy's message into the server error", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Invalid URI 'foo:bar'");
+      await expect(client.call(getVersion)).rejects.toThrow(
+        "Invalid URI 'foo:bar'",
+      );
+    });
+
+    it("concurrent calls: one times out, the others are unaffected", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 2000 });
+      fake.goOnline();
+      fake.hangNext();
+      const slow = client.call(getVersion);
+      const slowAssertion =
+        expect(slow).rejects.toBeInstanceOf(MopidyTimeoutError);
+      const fast = client.call((m) => m.getUriSchemes());
+      await expect(fast).resolves.toEqual(["file", "youtube"]);
+      await vi.advanceTimersByTimeAsync(2000);
+      await slowAssertion;
+    });
+
+    it("a request refused because the socket is not open maps to offline, not lost", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.online = false; // socket closed before mopidy.js reported the state change
+      await expect(client.call(getVersion)).rejects.toBeInstanceOf(
+        MopidyOfflineError,
+      );
+      expect(fake.sent).toEqual([]);
+    });
+
+    it("passes unexpected errors through unchanged", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      const boom = new TypeError("bug in caller");
+      await expect(client.call(() => Promise.reject(boom))).rejects.toBe(boom);
+    });
+  });
+
+  describe("resource hygiene (F12)", () => {
+    it("listeners and timers return to baseline after 1000 mixed calls", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 100 });
+      const events = [
+        "state:online",
+        "state:offline",
+        "reconnectionPending",
+      ] as const;
+      const baseline = events.map((event) => fake.listenerCount(event));
+      const baseTimers = vi.getTimerCount();
+
+      for (let i = 0; i < 1000; i += 1) {
+        const kind = i % 3;
+        if (kind === 0) {
+          // success
+          fake.goOnline();
+          await client.call(getVersion);
+        } else if (kind === 1) {
+          // timeout
+          fake.goOnline();
+          fake.hangNext();
+          const result = client
+            .call(getVersion)
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(100);
+          expect(await result).toBeInstanceOf(MopidyTimeoutError);
+          fake.releaseHung();
+        } else {
+          // offline after the wait
+          fake.goOffline();
+          const result = client
+            .call(getVersion)
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(5000);
+          expect(await result).toBeInstanceOf(MopidyOfflineError);
+        }
+      }
+
+      expect(events.map((event) => fake.listenerCount(event))).toEqual(
+        baseline,
+      );
+      expect(vi.getTimerCount()).toBe(baseTimers);
+      expect(fake.pendingCount).toBe(0);
+    });
+  });
+
+  describe("many concurrent waits (MaxListeners)", () => {
+    it("does not add a listener per waiting call", async () => {
+      const warnings = vi.fn();
+      process.on("warning", warnings);
+      const { client, fake } = setup();
+      const baseline = fake.listenerCount("state:online");
+      const calls = Array.from({ length: 25 }, () => client.call(getVersion));
+      expect(fake.listenerCount("state:online")).toBe(baseline);
+      fake.goOnline();
+      await expect(Promise.all(calls)).resolves.toHaveLength(25);
+      await vi.advanceTimersByTimeAsync(0);
+      process.off("warning", warnings);
+      expect(warnings).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("close", () => {
+    it("closes mopidy.js and rejects later calls as offline without waiting", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      await client.close();
+      expect(fake.closed).toBe(true);
+      await expect(client.call(getVersion)).rejects.toBeInstanceOf(
+        MopidyOfflineError,
+      );
+    });
+
+    it("a reconnect already scheduled by mopidy.js does not open a new connection after close", async () => {
+      const { client, fake } = setup();
+      await client.close();
+      await fake.fireScheduledReconnect();
+      expect(fake.connectCount).toBe(0);
+    });
+
+    it("rejects calls that are waiting for the connection", async () => {
+      const { client } = setup();
+      const waiting = client.call(getVersion);
+      const assertion =
+        expect(waiting).rejects.toBeInstanceOf(MopidyOfflineError);
+      await client.close();
+      await assertion;
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+});

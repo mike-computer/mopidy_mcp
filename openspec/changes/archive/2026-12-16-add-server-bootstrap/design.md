@@ -21,7 +21,7 @@ Constraints found by reading the **installed** packages (not docs or memory):
 - **`@modelcontextprotocol/node` 2.1.2**
   - `toNodeHandler(handler)` adapts the handler to `node:http`.
   - The guards `hostHeaderValidation(hosts)`, `localhostHostValidation()`, `originValidation(hosts)` and `localhostOriginValidation()` have the shape `(req, res) => boolean`. They write the 403 themselves when they return `false`.
-- **`@modelcontextprotocol/client`** is not installed (latest is 2.5.0). Protocol-level tests need it as a devDependency.
+- **`@modelcontextprotocol/client` 2.5.0** (devDependency, added by task 1.1) provides `Client`, `InMemoryTransport` and `StreamableHTTPClientTransport` for protocol-level tests.
 
 ## Goals / Non-Goals
 
@@ -77,10 +77,7 @@ The SDK calls the factory per connection for stdio and **per request** for HTTP.
      - `hostHeaderValidation(allowedHosts)` when allowed hosts are configured
      - no Host check otherwise, with a startup warning
   3. Origin guard: `originValidation([...allowedHosts, ...loopback])`. It runs only when an `Origin` header is present.
-  4. Bearer check, only when a token is set:
-     - Prefer the SDK's `requireBearerAuth` / `verifyBearerToken` with a verifier that compares the token using `crypto.timingSafeEqual`.
-     - If that API turns out to require OAuth-specific inputs, do a plain header check with `timingSafeEqual` instead.
-     - Either way, a failure returns 401.
+  4. Bearer check, only when a token is set: a plain `Authorization: Bearer <token>` check that compares SHA-256 digests of the presented and configured tokens with `crypto.timingSafeEqual`, answering `401` with `WWW-Authenticate: Bearer` on failure. The SDK's `verifyBearerToken` / `requireBearerAuth` were checked in `@modelcontextprotocol/server` 2.5.0 and rejected: they are OAuth-oriented, reject tokens without an expiration, and expect a token verifier returning `AuthInfo`, which does not fit a static shared token.
   5. `toNodeHandler(createMcpHandler(createServerFactory))`.
 
   Exact option shapes must be read from the `.d.ts` at implementation time.
@@ -94,7 +91,7 @@ It wraps a mopidy.js instance created with:
 
 It tracks state from `state:online` / `state:offline` and exposes `isOnline()`, `call(fn, opts)` and `close()`. `call` does the following:
 
-1. If offline, wait for `state:online` for up to `connectWaitMs` (5000). If that runs out, throw `MopidyOfflineError`. The request is never sent.
+1. If offline, wait up to `connectWaitMs` (5000) for the connection. Waiting calls are kept in a set that the client's single `state:online` listener resolves, so concurrent waits never add listeners (no `MaxListenersExceededWarning`). If the wait runs out, throw `MopidyOfflineError`. The request is never sent.
 2. Run `fn(mopidy)` raced against a `callTimeoutMs` timer. If the timer wins, throw `MopidyTimeoutError`. The late promise is left to settle and is ignored. Its rejection must be caught, so there is no unhandled rejection.
 3. Map rejections:
    - `ConnectionError` while the request was in flight becomes `MopidyConnectionLostError`, meaning the outcome is unknown.
@@ -107,13 +104,13 @@ The wrapper takes a `createMopidy` factory parameter so tests can inject a fake.
 
 ### D5. `defineTool` + registry centralise conventions
 
-`defineTool({ name, toolset, description, inputSchema, outputSchema, annotations, handler })` returns a definition. `registerTools(server, defs, config)` then:
+`defineTool({ name, toolset, description, inputSchema, outputSchema, annotations, handler })` returns a definition. `registerTools(server, tools, { client, config })` then:
 
 - filters by toolset and read-only mode. A missing `readOnlyHint` counts as not read-only.
 - registers each tool with `server.registerTool`.
 - wraps the handler. Typed Mopidy errors become `isError` results through one `toErrorResult()` function. Any other throw is logged to stderr with its stack and becomes a generic `isError` result.
 
-Error text templates live in `mopidy/errors.ts`, so wording stays consistent across all future tools. Each later capability exports `const playbackTools = [defineTool(...), ...]`.
+Error text templates live in `mopidy/errors.ts`, so wording stays consistent across all future tools. The spec's "unknown URI" and "not supported by the backend" failures have no typed error yet because no tool in this change takes a URI or depends on backend features: the first capability change that does SHALL add `MopidyUnknownUriError` / `MopidyUnsupportedError` to `mopidy/errors.ts` and map them through the same `toErrorResult()`, rather than inventing per-tool handling. Each later capability exports `const playbackTools = [defineTool(...), ...]`.
 
 ### D6. Configuration
 
@@ -138,14 +135,14 @@ A tiny `log.{info,warn,error}` writes `[mopidy-mcp] <level> <msg>` to `process.s
 - It reads `isOnline()` without waiting.
 - When online, it fetches `getVersion` and `getUriSchemes` through `call` with the normal timeout.
 - When offline it returns `null` for both immediately.
-- If a call fails mid-flight, it reports `connected: false` rather than an error.
+- If the connection is lost or goes offline during the call, it reports `connected: false` rather than an error. A Mopidy JSON-RPC error or a timeout still becomes an `isError` result.
 
 ### D10. Shutdown
 
 The process handles SIGINT/SIGTERM, and the stdio handle closing (stdin EOF). On any of these it:
 1. stops accepting requests (close the HTTP server or the stdio handle)
-2. calls `client.close()` (mopidy.js `close()` stops reconnecting)
-3. exits 0
+2. calls `client.close()`. mopidy.js `close()` only removes the listener that schedules reconnects; a reconnect timer already scheduled still fires and calls `connect()`. `MopidyClient.close()` therefore replaces `connect` with a no-op so a closed client never opens a new socket.
+3. exits 0 explicitly, because that pending timer can otherwise keep the event loop alive for up to `backoffDelayMax`.
 
 A 5 s `unref`'d timer forces exit if any step hangs.
 
@@ -172,13 +169,8 @@ A 5 s `unref`'d timer forces exit if any step hangs.
 - [A timed-out call may still apply on Mopidy] → The error message says so explicitly, and no automatic retry happens.
 - [`createMcpHandler`'s 2025-era fallback is stateless] → Fine: we have no per-session state. Revisit if subscriptions are added.
 - [Open HTTP by default on a non-loopback bind] → The default host is `127.0.0.1`. Binding to the LAN without a token or allowed hosts logs warnings. The README must say this.
-- [The SDK bearer helper may assume OAuth] → Fallback in D3; decide during implementation by reading the `.d.ts`.
 - [Mopidy-wide outage makes every call wait 5 s] → Accepted; bounded and documented. `server_get_status` never waits.
 
 ## Migration Plan
 
 None. This is the first release of the code, and nothing depends on it yet.
-
-## Open Questions
-
-- Whether `requireBearerAuth` fits a static token. This is resolved by reading the installed `.d.ts` in task 1 and does not change the specs.

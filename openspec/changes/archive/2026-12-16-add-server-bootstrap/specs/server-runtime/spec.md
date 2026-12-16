@@ -26,10 +26,14 @@ The server SHALL read its configuration from CLI flags and environment variables
 - **WHEN** the server starts with no flags and no related env vars
 - **THEN** it uses stdio, connects to `ws://localhost:6680/mopidy/ws`, binds HTTP (if selected) to `127.0.0.1:3000`, uses a 15000 ms call timeout, is not read-only and enables every toolset
 
+#### Scenario: Empty env var
+- **WHEN** a setting's env var is set to an empty string, e.g. `MOPIDY_MCP_TOOLSETS=`
+- **THEN** the setting takes its default value, as if the variable were unset
+
 #### Scenario: Flag overrides env
-- **GIVEN** `MOPIDY_MCP_TRANSPORT=stdio`
-- **WHEN** the server starts with `--transport http`
-- **THEN** it serves over Streamable HTTP
+- **GIVEN** `MOPIDY_MCP_TRANSPORT=stdio` and `MOPIDY_MCP_READ_ONLY=true`
+- **WHEN** the server starts with `--transport http --no-read-only`
+- **THEN** it serves over Streamable HTTP and is not read-only
 
 #### Scenario: Invalid value
 - **WHEN** a value is invalid: a Mopidy URL that is not `ws:`/`wss:`, a port outside 1-65535, an unknown transport, or an unknown toolset name
@@ -84,8 +88,13 @@ When `MOPIDY_MCP_TOKEN` is set, every HTTP request to `/mcp` SHALL carry `Author
 ### Requirement: Host and Origin validation on HTTP
 The HTTP transport SHALL reject requests with HTTP 403 when:
 - the server is bound to a loopback address and the `Host` header does not name a loopback host, or
-- an allowed-hosts list is configured and the `Host` header is not on it, or
+- an allowed-hosts list is configured and the `Host` header is neither on it nor a loopback host, or
 - an `Origin` header is present and its host is neither on the allowed-hosts list nor a loopback host.
+
+#### Scenario: Loopback is always allowed
+- **GIVEN** the server is bound to `0.0.0.0` with allowed hosts `music.lan`
+- **WHEN** a request arrives with `Host: localhost:3000`
+- **THEN** the request is processed
 
 #### Scenario: DNS-rebinding attempt on loopback
 - **GIVEN** the server is bound to `127.0.0.1`
@@ -96,6 +105,10 @@ The HTTP transport SHALL reject requests with HTTP 403 when:
 - **GIVEN** the server is bound to `0.0.0.0` with allowed hosts `192.168.1.10`
 - **WHEN** a request arrives with `Host: 192.168.1.10:3000`
 - **THEN** the request is processed
+
+#### Scenario: Allowed hosts are normalized
+- **WHEN** allowed hosts are given as `Music.LAN, music.lan:3000, fe80::1`
+- **THEN** they match `Host` headers case-insensitively and regardless of port, as `music.lan` and `[fe80::1]`, and an entry that is not a host name (e.g. `http://music.lan`) is rejected at startup as an invalid value
 
 #### Scenario: Non-loopback bind without allowed hosts
 - **WHEN** the server is bound to a non-loopback address and no allowed hosts are configured
