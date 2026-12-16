@@ -1,7 +1,10 @@
 // The `library` toolset: browse, search, look up and get images from the
 // Mopidy library, across whatever backends are enabled (design.md D1-D6).
 import { z } from "zod";
-import { MopidyUnsupportedError } from "../mopidy/errors.js";
+import {
+  MopidyUnknownUriError,
+  MopidyUnsupportedError,
+} from "../mopidy/errors.js";
 import { libraryApi } from "../mopidy/library.js";
 import {
   albumOutput,
@@ -175,4 +178,84 @@ const search = defineTool({
   },
 });
 
-export const libraryTools: readonly Tool[] = [browse, search];
+const lookupPage = pageInput({ defaultLimit: 50, maxLimit: 200 });
+
+const lookup = defineTool({
+  name: "library_lookup",
+  toolset: "library",
+  title: "Look up URIs",
+  description:
+    "Resolve URIs to their tracks: a track URI gives one track; an album, playlist, artist or channel URI gives all of its tracks. Returns the tracks grouped by URI, with each URI's total, and lists URIs that resolved to nothing in notFound. limit and offset apply to the tracks of all URIs together, in input order; pass nextOffset as offset for the next page. A track without a duration may not exist on the backend (or is a stream); a directory URI may come back as a single entry. Use library_browse for directories.",
+  inputSchema: z.object({
+    uris: urisField(
+      "Track, album, playlist, artist or channel URIs from library_search or library_browse.",
+      50,
+    ),
+    limit: lookupPage.limit.describe(
+      "Maximum number of tracks to return across all URIs (1-200, default 50).",
+    ),
+    offset: lookupPage.offset.describe(
+      "Number of tracks to skip across all URIs; pass nextOffset from the previous result.",
+    ),
+  }),
+  outputSchema: z.object({
+    results: z
+      .array(
+        z.object({
+          uri: z.string().describe("The requested URI."),
+          total: z
+            .number()
+            .int()
+            .nonnegative()
+            .describe("Number of tracks this URI resolves to, on all pages."),
+          tracks: z
+            .array(trackOutput)
+            .describe("This URI's tracks on this page."),
+        }),
+      )
+      .describe(
+        "Tracks on this page, grouped by requested URI in input order. A URI appears only on pages holding some of its tracks.",
+      ),
+    notFound: z
+      .array(z.string())
+      .describe("Requested URIs that resolved to nothing, in input order."),
+    ...pageOutput,
+  }),
+  annotations: READ_ONLY,
+  handler: async ({ uris, limit, offset }, { client }) => {
+    const unique = [...new Set(uris)];
+    const byUri = await client.call((mopidy) =>
+      libraryApi(mopidy).lookup(unique),
+    );
+    const tracksOf = (uri: string) => byUri[uri] ?? [];
+    const found = unique.filter((uri) => tracksOf(uri).length > 0);
+    const notFound = unique.filter((uri) => tracksOf(uri).length === 0);
+    if (found.length === 0) {
+      await assertSchemesEnabled(client, notFound);
+      throw new MopidyUnknownUriError(notFound);
+    }
+    // One page window over all found URIs' tracks, so a result never holds
+    // more than `limit` tracks however many URIs were requested (design.md D4).
+    const page = paginate(
+      found.flatMap((uri) => tracksOf(uri).map((track) => ({ uri, track }))),
+      { limit, offset },
+    );
+    const results = found
+      .map((uri) => ({
+        uri,
+        total: tracksOf(uri).length,
+        tracks: page.items
+          .filter((entry) => entry.uri === uri)
+          .map((entry) => formatTrack(entry.track)),
+      }))
+      .filter((group) => group.tracks.length > 0);
+    return {
+      results,
+      notFound,
+      total: page.total,
+      nextOffset: page.nextOffset,
+    };
+  },
+});
+
+export const libraryTools: readonly Tool[] = [browse, search, lookup];

@@ -449,3 +449,240 @@ describe("library_search", () => {
     expect(result.text).toContain("Enabled URI schemes: file, youtube.");
   });
 });
+
+/** Scripts lookup to answer each requested URI from `tracks`, [] otherwise. */
+function respondLookup(tracks: Record<string, ReturnType<typeof track>[]>) {
+  fake.respond("core.library.lookup", (params) => {
+    const { uris } = params as { uris: string[] };
+    return Object.fromEntries(uris.map((uri) => [uri, tracks[uri] ?? []]));
+  });
+}
+
+const numbered = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    track({ uri: `${prefix}${String(i)}` }),
+  );
+
+describe("library_lookup", () => {
+  it("Look up a track URI", async () => {
+    const client = await setup();
+    respondLookup({
+      "file:///music/tone-440.wav": [
+        track({
+          uri: "file:///music/tone-440.wav",
+          name: "tone-440.wav",
+          length: 30185,
+        }),
+      ],
+    });
+    const result = await call(client, "library_lookup", {
+      uris: ["file:///music/tone-440.wav"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(fake.calls).toEqual([
+      {
+        method: "core.library.lookup",
+        params: { uris: ["file:///music/tone-440.wav"] },
+      },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      results: [
+        {
+          uri: "file:///music/tone-440.wav",
+          total: 1,
+          tracks: [
+            {
+              uri: "file:///music/tone-440.wav",
+              name: "tone-440.wav",
+              durationMs: 30185,
+            },
+          ],
+        },
+      ],
+      notFound: [],
+      total: 1,
+      nextOffset: null,
+    });
+  });
+
+  it("Look up a URI that expands to many tracks", async () => {
+    const client = await setup();
+    respondLookup({ "youtube:playlist:PL": numbered("youtube:video:", 60) });
+    const result = await call(client, "library_lookup", {
+      uris: ["youtube:playlist:PL"],
+    });
+    const content = result.structuredContent;
+    const results = content?.results as {
+      uri: string;
+      total: number;
+      tracks: unknown[];
+    }[];
+    expect(results).toHaveLength(1);
+    expect(results[0]?.uri).toBe("youtube:playlist:PL");
+    expect(results[0]?.total).toBe(60);
+    expect(results[0]?.tracks).toHaveLength(50);
+    expect(results[0]?.tracks[49]).toStrictEqual({ uri: "youtube:video:49" });
+    expect(content?.total).toBe(60);
+    expect(content?.nextOffset).toBe(50);
+  });
+
+  it("Two URIs share a page", async () => {
+    const client = await setup();
+    respondLookup({ "x:A": numbered("x:a", 3), "x:B": numbered("x:b", 4) });
+    fake.uriSchemes = ["x"];
+    const first = await call(client, "library_lookup", {
+      uris: ["x:A", "x:B"],
+      limit: 5,
+    });
+    expect(first.structuredContent).toStrictEqual({
+      results: [
+        {
+          uri: "x:A",
+          total: 3,
+          tracks: [{ uri: "x:a0" }, { uri: "x:a1" }, { uri: "x:a2" }],
+        },
+        { uri: "x:B", total: 4, tracks: [{ uri: "x:b0" }, { uri: "x:b1" }] },
+      ],
+      notFound: [],
+      total: 7,
+      nextOffset: 5,
+    });
+    const second = await call(client, "library_lookup", {
+      uris: ["x:A", "x:B"],
+      limit: 5,
+      offset: 5,
+    });
+    expect(second.structuredContent).toStrictEqual({
+      results: [
+        { uri: "x:B", total: 4, tracks: [{ uri: "x:b2" }, { uri: "x:b3" }] },
+      ],
+      notFound: [],
+      total: 7,
+      nextOffset: null,
+    });
+  });
+
+  it("Some URIs not found", async () => {
+    const client = await setup();
+    respondLookup({ "file:///a": [track({ uri: "file:///a" })] });
+    const result = await call(client, "library_lookup", {
+      uris: ["file:///missing", "file:///a"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      results: [{ uri: "file:///a", total: 1, tracks: [{ uri: "file:///a" }] }],
+      notFound: ["file:///missing"],
+      total: 1,
+      nextOffset: null,
+    });
+    // Partial results need no scheme check.
+    expect(fake.sent).toEqual(["core.library.lookup"]);
+  });
+
+  it("removes duplicate URIs before the lookup, keeping their order", async () => {
+    const client = await setup();
+    respondLookup({ "file:///a": [track({ uri: "file:///a" })] });
+    const result = await call(client, "library_lookup", {
+      uris: ["file:///b", "file:///a", "file:///b"],
+    });
+    expect(fake.calls[0]?.params).toEqual({
+      uris: ["file:///b", "file:///a"],
+    });
+    expect(result.structuredContent?.notFound).toEqual(["file:///b"]);
+  });
+
+  it("No URI found", async () => {
+    const client = await setup();
+    respondLookup({});
+    const result = await call(client, "library_lookup", {
+      uris: ["file:///music/missing.wav", "youtube:video:gone"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      'Mopidy found nothing for "file:///music/missing.wav", "youtube:video:gone".',
+    );
+    expect(result.text).toContain("library_search or library_browse");
+    expect(fake.sent).toEqual(["core.library.lookup", "core.get_uri_schemes"]);
+  });
+
+  it("Look up a URI whose scheme has no backend", async () => {
+    const client = await setup();
+    respondLookup({});
+    const result = await call(client, "library_lookup", {
+      uris: ["spotify:track:abc"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"spotify:track:abc"');
+    expect(result.text).toContain("Enabled URI schemes: file, youtube.");
+  });
+
+  it("Backend returns a placeholder track", async () => {
+    const client = await setup();
+    respondLookup({
+      "youtube:video:zzzzzzzzzzz": [
+        track({
+          uri: "youtube:video:zzzzzzzzzzz",
+          name: null,
+          artists: [artist()],
+          album: album({ uri: null, name: "YouTube Playlist" }),
+          length: 0,
+          comment: "zzzzzzzzzzz",
+        }),
+      ],
+    });
+    const result = await call(client, "library_lookup", {
+      uris: ["youtube:video:zzzzzzzzzzz"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      results: [
+        {
+          uri: "youtube:video:zzzzzzzzzzz",
+          total: 1,
+          tracks: [
+            { uri: "youtube:video:zzzzzzzzzzz", album: "YouTube Playlist" },
+          ],
+        },
+      ],
+      notFound: [],
+      total: 1,
+      nextOffset: null,
+    });
+  });
+
+  it("Lookup description warns about placeholders", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    const lookup = tools.find((tool) => tool.name === "library_lookup");
+    expect(lookup?.description).toContain(
+      "A track without a duration may not exist on the backend",
+    );
+    expect(lookup?.description).toContain("Use library_browse for directories");
+  });
+
+  it("Too many URIs to look up", async () => {
+    const client = await setup();
+    const result = await call(client, "library_lookup", {
+      uris: Array.from({ length: 51 }, (_, i) => `file:///t${String(i)}`),
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("uris");
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("surfaces the detail of a Mopidy ValidationError (L4)", async () => {
+    const client = await setup();
+    fake.respond("core.library.lookup", {});
+    fake.failNext("Application error", {
+      type: "ValidationError",
+      message: "Expected a list of URIs, not 'x'",
+      traceback: "Traceback (most recent call last): ...",
+    });
+    const result = await call(client, "library_lookup", { uris: ["x:y"] });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "ValidationError: Expected a list of URIs, not 'x'",
+    );
+    expect(result.text).not.toContain("Traceback");
+  });
+});
