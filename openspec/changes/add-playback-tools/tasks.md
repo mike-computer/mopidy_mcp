@@ -128,7 +128,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 - [x] 5.2 Send the play, next and previous commands with `Math.max(config.callTimeoutMs, 45_000)`, and map a command `MopidyTimeoutError` to T1 (design.md P3, D11). Verify with tests for "Play command slower than the call timeout", "Play command that times out on a slow stream" and "Play that times out is not retried" (now after the command timeout), plus a next command timeout.
 - [x] 5.3 Fail a skip that leaves the old track current with E11 (design.md D6 step 5). Verify with a test for "Next while the old track stays current".
 - [x] 5.4 Say "if it was playing or paused" in the `playback_next` consume caveat (design.md D6, D9), and update `test/__snapshots__/tools.json` through its update path.
-- [ ] 5.5 Run `openspec validate add-playback-tools --strict` and `pnpm check`.
+- [x] 5.5 Run `openspec validate add-playback-tools --strict` and `pnpm check`.
 
 ## Workflow follow-up
 
