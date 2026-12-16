@@ -24,6 +24,22 @@ pnpm inspect               # build + MCP Inspector against dist/index.js
 
 Tests live next to code (`src/**/*.test.ts`) or in `test/`. TypeScript is pinned to 6.x because typescript-eslint does not support TS 7 yet. pnpm only runs install scripts listed under `allowBuilds` in `pnpm-workspace.yaml`.
 
+### Dev Mopidy server
+
+`dev/mopidy/` runs a real Mopidy 4 + Mopidy-YouTube in Docker (Debian trixie + apt.mopidy.com, Mopidy-YouTube/yt-dlp via pip, deno as yt-dlp's JS runtime) for manual/integration testing — not installed on the host because the Debian packages would replace the image's Python 3.14.
+
+```bash
+docker compose -f dev/mopidy/compose.yaml up -d --build   # ws://localhost:6680/mopidy/ws
+docker compose -f dev/mopidy/compose.yaml logs -f
+curl -s localhost:6680/mopidy/rpc -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"core.get_uri_schemes"}'
+```
+
+- No sound card: audio goes to `fakesink sync=true`, so playback state/position behave realistically.
+- `file:///music` holds three ~30 s sine tones for testing without any account.
+- YouTube (`youtube:` / `yt:` schemes) works without an account: search, play, pause, seek. `dev/mopidy/yt_cookies.txt` (gitignored, must exist before `up`) is mounted but Mopidy-YouTube only reads `musicapi_cookiefile` when `musicapi_enabled = true`.
+- Mopidy-Spotify is installed but disabled (`[spotify] enabled = false`): search/playlists work, but playback needs Premium plus a librespot `credentials.json` (mopidy-spotify issue #437). Credentials go in `dev/mopidy/secrets.conf` (gitignored; template in `secrets.conf.example`).
+
 ## Workflow rules
 
 ### Spec-driven development (OpenSpec, `spec-driven` schema)

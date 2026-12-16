@@ -1,0 +1,16 @@
+services:
+  mopidy:
+    build: .
+    container_name: mopidy-dev
+    ports:
+      - "6680:6680"
+    volumes:
+      - ./secrets.conf:/etc/mopidy/secrets.conf:ro
+      - ./yt_cookies.txt:/etc/mopidy/yt_cookies.txt:ro
+      - mopidy-cache:/var/lib/mopidy/.cache
+      - mopidy-data:/var/lib/mopidy/.local/share
+    restart: unless-stopped
+
+volumes:
+  mopidy-cache:
+  mopidy-data:

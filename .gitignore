@@ -6,3 +6,7 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+
+# Local Mopidy credentials
+dev/mopidy/secrets.conf
+dev/mopidy/yt_cookies.txt
