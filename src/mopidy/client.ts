@@ -51,6 +51,33 @@ function serverErrorType(error: ServerErrorInstance): string | undefined {
   return typeof type === "string" && type !== "" ? type : undefined;
 }
 
+/**
+ * A Mopidy core event (add-mopidy-events design.md D4): Mopidy's snake_case
+ * wire name (`track_playback_started`) and its payload, never parsed.
+ */
+export interface MopidyEvent {
+  name: string;
+  data: Readonly<Record<string, unknown>>;
+}
+
+/** `event:trackPlaybackStarted` (mopidy.js) -> `track_playback_started` (Mopidy). */
+function wireName(eventName: string): string {
+  return eventName
+    .replace(/^event:/, "")
+    .replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
+/** Calls each listener in its own try/catch, so one bug cannot stop the others. */
+function notifyAll<T>(listeners: Iterable<(value: T) => void>, value: T): void {
+  for (const listener of listeners) {
+    try {
+      listener(value);
+    } catch (error) {
+      log.error("A Mopidy event listener failed", error);
+    }
+  }
+}
+
 export class MopidyClient {
   readonly url: string;
   private readonly callTimeoutMs: number;
@@ -67,10 +94,14 @@ export class MopidyClient {
     reject: () => void;
   }>();
 
+  private readonly eventListeners = new Set<(event: MopidyEvent) => void>();
+  private readonly connectionListeners = new Set<(online: boolean) => void>();
+
   private readonly onOnline = (): void => {
     this.online = true;
     log.info(`Connected to Mopidy at ${this.url}`);
     for (const waiter of this.waiters) waiter.resolve();
+    notifyAll([...this.connectionListeners], true);
   };
 
   private readonly onOffline = (): void => {
@@ -80,7 +111,23 @@ export class MopidyClient {
       log.warn(
         `Disconnected from Mopidy at ${this.url}; reconnecting automatically`,
       );
+      notifyAll([...this.connectionListeners], false);
     }
+  };
+
+  // mopidy.js types the aggregate listener as `(args?: unknown) => void`, but
+  // calls it with the event name and the data (node_modules/mopidy/src/mopidy.js,
+  // _handleEvent).
+  private readonly onMopidyEvent = (...args: unknown[]): void => {
+    const [eventName, data] = args;
+    if (typeof eventName !== "string") return;
+    notifyAll([...this.eventListeners], {
+      name: wireName(eventName),
+      data:
+        typeof data === "object" && data !== null
+          ? (data as Record<string, unknown>)
+          : {},
+    });
   };
 
   private readonly onReconnectionPending = ({
@@ -111,6 +158,27 @@ export class MopidyClient {
     this.mopidy.on("state:online", this.onOnline);
     this.mopidy.on("state:offline", this.onOffline);
     this.mopidy.on("reconnectionPending", this.onReconnectionPending);
+    this.mopidy.on("event", this.onMopidyEvent);
+  }
+
+  /** Listens to every Mopidy core event; returns the unsubscribe function. */
+  onEvent(listener: (event: MopidyEvent) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Listens to connection changes: `true` every time the connection comes up,
+   * `false` only when an online connection is lost (not on failed reconnect
+   * attempts). Returns the unsubscribe function.
+   */
+  onConnectionChange(listener: (online: boolean) => void): () => void {
+    this.connectionListeners.add(listener);
+    return () => {
+      this.connectionListeners.delete(listener);
+    };
   }
 
   isOnline(): boolean {
@@ -158,6 +226,9 @@ export class MopidyClient {
     this.mopidy.off("state:online", this.onOnline);
     this.mopidy.off("state:offline", this.onOffline);
     this.mopidy.off("reconnectionPending", this.onReconnectionPending);
+    this.mopidy.off("event", this.onMopidyEvent);
+    this.eventListeners.clear();
+    this.connectionListeners.clear();
     this.online = false;
     // mopidy.js close() cannot cancel a reconnect timer that is already
     // scheduled; when it fires it calls connect() and opens a new socket.

@@ -425,4 +425,136 @@ describe("MopidyClient", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
   });
+
+  describe("Mopidy events (state-resources groundwork)", () => {
+    const EVENT_NAMES = [
+      "mute_changed",
+      "options_changed",
+      "playback_state_changed",
+      "playlist_changed",
+      "playlist_deleted",
+      "playlists_loaded",
+      "seeked",
+      "stream_title_changed",
+      "track_playback_ended",
+      "track_playback_paused",
+      "track_playback_resumed",
+      "track_playback_started",
+      "tracklist_changed",
+      "volume_changed",
+    ];
+
+    it("onEvent receives Mopidy events under their snake_case wire names", () => {
+      const { client, fake } = setup();
+      const listener = vi.fn();
+      client.onEvent(listener);
+      const data = { tl_track: { tlid: 1 } };
+
+      fake.emitEvent("track_playback_started", data);
+
+      expect(listener.mock.calls).toEqual([
+        [{ name: "track_playback_started", data }],
+      ]);
+    });
+
+    it("onEvent round-trips all 14 Mopidy core event names", () => {
+      const { client, fake } = setup();
+      const names: string[] = [];
+      client.onEvent((event) => names.push(event.name));
+
+      for (const name of EVENT_NAMES) fake.emitEvent(name);
+
+      expect(names).toEqual(EVENT_NAMES);
+    });
+
+    it("onEvent passes {} when the event data is not an object", () => {
+      const { client, fake } = setup();
+      const listener = vi.fn();
+      client.onEvent(listener);
+
+      fake.emit("event", "event:playlistsLoaded", undefined);
+
+      expect(listener.mock.calls).toEqual([
+        [{ name: "playlists_loaded", data: {} }],
+      ]);
+    });
+
+    it("a listener that throws is logged and the next listener still gets the event", () => {
+      const { client, fake } = setup();
+      const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      const second = vi.fn();
+      client.onEvent(() => {
+        throw new Error("listener bug");
+      });
+      client.onEvent(second);
+
+      fake.emitEvent("seeked", { time_position: 1 });
+
+      expect(second).toHaveBeenCalledOnce();
+      expect(stderr.mock.calls.map(([line]) => String(line)).join("")).toMatch(
+        /error .*listener bug/s,
+      );
+    });
+
+    it("onConnectionChange reports every online and only online-to-offline transitions", () => {
+      const { client, fake } = setup();
+      const changes: boolean[] = [];
+      client.onConnectionChange((online) => changes.push(online));
+
+      fake.goOffline(); // failed first attempt: never online
+      fake.goOnline();
+      fake.goOffline();
+      fake.goOffline();
+      fake.goOffline();
+      fake.goOffline();
+      fake.goOnline();
+
+      expect(changes).toEqual([true, false, true]);
+    });
+
+    it("a connection listener that throws is logged and the next one still runs", () => {
+      const { client, fake } = setup();
+      const second = vi.fn();
+      client.onConnectionChange(() => {
+        throw new Error("connection listener bug");
+      });
+      client.onConnectionChange(second);
+
+      fake.goOnline();
+
+      expect(second).toHaveBeenCalledWith(true);
+    });
+
+    it("unsubscribed listeners get nothing", () => {
+      const { client, fake } = setup();
+      const event = vi.fn();
+      const connection = vi.fn();
+      client.onEvent(event)();
+      client.onConnectionChange(connection)();
+
+      fake.goOnline();
+      fake.emitEvent("seeked", { time_position: 1 });
+
+      expect(event).not.toHaveBeenCalled();
+      expect(connection).not.toHaveBeenCalled();
+    });
+
+    it("listeners get nothing after close", async () => {
+      const { client, fake } = setup();
+      const event = vi.fn();
+      const connection = vi.fn();
+      client.onEvent(event);
+      client.onConnectionChange(connection);
+
+      await client.close();
+      fake.goOnline();
+      fake.emitEvent("seeked", { time_position: 1 });
+
+      expect(event).not.toHaveBeenCalled();
+      expect(connection).not.toHaveBeenCalled();
+      expect(fake.listenerCount("event")).toBe(0);
+    });
+  });
 });

@@ -15,7 +15,7 @@ Rules for every task:
 - [x] 1.1 In `test/helpers/fake-mopidy.ts`, add `emitEvent(name, data = {})`. It takes Mopidy's snake_case name and emits `("event", "event:<camelCase>", data)` and `("event:<camelCase>", data)`, like mopidy.js `_handleEvent` (design D4). This is groundwork, with no spec scenario. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - `emitEvent("track_playback_started", { tl_track })` reaches an `"event"` listener as `("event:trackPlaybackStarted", { tl_track })` and an `"event:trackPlaybackStarted"` listener as `({ tl_track })`
   - `emitEvent("tracklist_changed")` passes `{}`
-- [ ] 1.2 In `src/mopidy/client.ts`, add `MopidyEvent`, `onEvent(listener)` and `onConnectionChange(listener)`, each returning an unsubscribe function (design D4). This is groundwork for the `state-resources` update scenarios. Verify with new cases in `src/mopidy/client.test.ts`:
+- [x] 1.2 In `src/mopidy/client.ts`, add `MopidyEvent`, `onEvent(listener)` and `onConnectionChange(listener)`, each returning an unsubscribe function (design D4). This is groundwork for the `state-resources` update scenarios. Verify with new cases in `src/mopidy/client.test.ts`:
   - `fake.emitEvent("track_playback_started", data)` reaches an `onEvent` listener as `{ name: "track_playback_started", data }`, and the same holds for all 14 names of design E4 (the snake_case round trip)
   - a listener that throws is logged to stderr, and a second listener still gets the event
   - `onConnectionChange` receives `true` on every `goOnline()`, and `false` only on a `goOffline()` that follows an online period; three `goOffline()` calls while offline produce no further `false`
