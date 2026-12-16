@@ -728,6 +728,28 @@ describe("playback_stop", () => {
       positionMs: 0,
     });
   });
+
+  it("Stop in consume mode when Mopidy keeps the stopped track", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "playing",
+      tlTrack: tone(25),
+      positionMs: 5000,
+    };
+    scriptServer(server);
+    fake.respond("core.playback.stop", () => {
+      Object.assign(server, { state: "stopped", positionMs: 0 });
+      return null;
+    });
+    const result = await call(client, "playback_stop");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.stop")).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({
+      state: "stopped",
+      positionMs: 0,
+      track: { tlid: 25 },
+    });
+  });
 });
 
 /**
@@ -1265,6 +1287,12 @@ describe("playback tool list", () => {
       expect(descriptions[name]).toContain("consume");
     expect(descriptions.playback_next).toContain(
       "removes the track you skip from the tracklist if it was playing or paused",
+    );
+    expect(descriptions.playback_stop).toContain(
+      "Mopidy may remove the stopped track from the tracklist",
+    );
+    expect(descriptions.playback_stop).not.toContain(
+      "Mopidy removes the stopped track",
     );
     expect(descriptions.playback_previous).not.toMatch(/remov/i);
   });
