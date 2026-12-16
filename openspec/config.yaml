@@ -1,0 +1,47 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Product: MCP server letting AI agents control one Mopidy server via mopidy.js.
+  One OpenSpec change per capability (playback, tracklist, library, mixer, playlists, transport); do not bundle capabilities.
+  Specs must stay backend-agnostic: Mopidy backends (local, spotify, youtube/yt, ytmusic, soundcloud, ...) are discovered at runtime via URI schemes; note per-backend quirks as scenarios rather than hardcoding backend lists.
+  Every MCP tool requirement must state its input schema, read-only/destructive/idempotent nature, and the error result when Mopidy is offline or the URI is unknown.
+  Requirements must hold for both stdio and Streamable HTTP transports.
+  Commit messages follow Conventional Commits (scope = capability, e.g. feat(playback): ...).
+
+rules:
+  proposal:
+    - State what is out of scope.
+  tasks:
+    - Include test tasks that use a mocked mopidy.js client; no task may require a live Mopidy server.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
