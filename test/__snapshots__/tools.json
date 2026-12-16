@@ -1413,5 +1413,641 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "mixer_get_state",
+    "title": "Get volume and mute",
+    "description": "Get Mopidy's current volume (0-100, linear) and mute state. A value is null when Mopidy cannot report it, usually because no mixer is configured or audio has not started yet.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Volume from 0 to 100 (linear); null when Mopidy cannot report it."
+        },
+        "mute": {
+          "description": "true when muted; null when Mopidy cannot report it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "volume",
+        "mute"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "mixer_set_state",
+    "title": "Set volume and mute",
+    "description": "Change Mopidy's volume and/or mute state. Give volume for an absolute level (0-100), or volumeChange for a relative step (for example -10), clamped to 0-100; not both. mute true/false mutes or unmutes independently of the volume. Provide at least one of volume, volumeChange or mute. When both a volume and mute are given, muting happens before the volume change and unmuting after it, so nothing plays at the wrong level. Returns the volume and mute state read back from Mopidy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "description": "Absolute volume to set, 0-100 (linear).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "volumeChange": {
+          "description": "Relative volume change, for example 10 for louder or -10 for quieter. The result is clamped to 0-100.",
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "mute": {
+          "description": "true to mute, false to unmute. Mute is independent of the volume.",
+          "type": "boolean"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Volume from 0 to 100 (linear); null when Mopidy cannot report it."
+        },
+        "mute": {
+          "description": "true when muted; null when Mopidy cannot report it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "volume",
+        "mute"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "playlists_list",
+    "title": "List stored playlists",
+    "description": "List the stored playlists of every backend that stores them, with uri and name, paginated. uriSchemes lists the URI schemes of those backends; pass one as uriScheme to playlists_create. Use playlists_get for a playlist's tracks. Playlists of backends that do not store playlists (for example YouTube playlists found by library_search) are not listed; use library_lookup for those.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "URI of the entry."
+              },
+              "name": {
+                "description": "Display name.",
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Always \"playlist\"; pass uri to playlists_get."
+              }
+            },
+            "required": [
+              "uri",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Stored playlists on this page, in Mopidy's order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        },
+        "uriSchemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "URI schemes of the backends that store playlists, for playlists_create's uriScheme."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "nextOffset",
+        "uriSchemes"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "playlists_get",
+    "title": "Get a stored playlist",
+    "description": "Get a stored playlist's name and tracks, paginated, each with its 0-based position in the playlist. Positions are what playlists_add_tracks and playlists_remove_tracks take. Many backends store only a URI and name per track, so durations and artists may be missing; use library_lookup on a track URI for details.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position in the playlist; pass it to playlists_add_tracks or playlists_remove_tracks."
+              }
+            },
+            "required": [
+              "uri",
+              "position"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Tracks on this page, in playlist order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "uri",
+        "tracks",
+        "total",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "playlists_create",
+    "title": "Create a stored playlist",
+    "description": "Create a stored playlist, optionally with initial tracks: from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks) or from the current tracklist (fromTracklist: true), at most 500 tracks either way; not both. Nothing is created if any URI resolves to nothing. Fails if a playlist with the same name already exists, because some backends would empty it; add to the existing one with playlists_add_tracks instead. uriScheme picks the backend; see uriSchemes from playlists_list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Name of the new playlist (1-100 characters). Some backends adjust it, for example m3u replaces / with |; the result has the final name."
+        },
+        "uriScheme": {
+          "description": "URI scheme of the backend to store the playlist in, from uriSchemes of playlists_list (for example m3u). Omit to let Mopidy choose.",
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9+.-]*$"
+        },
+        "trackUris": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Up to 100 track, album, stored-playlist or other library URIs whose tracks become the playlist's initial tracks, in order; at most 500 tracks in total. Duplicates are kept. Not together with fromTracklist."
+        },
+        "fromTracklist": {
+          "description": "true to use the tracks of the current tracklist, in order, as the initial tracks (at most 500). Not together with trackUris. false is the same as omitting it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "URI of the new playlist."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the new playlist."
+        }
+      },
+      "required": [
+        "uri",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "playlists_add_tracks",
+    "title": "Add tracks to a stored playlist",
+    "description": "Add tracks to a stored playlist without touching its existing tracks, either from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks) or from the current tracklist (fromTracklist: true), at most 500 tracks per call. Provide exactly one of the two. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "trackUris": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Up to 100 track, album, stored-playlist or other library URIs to add; each is expanded to its tracks, in order, at most 500 tracks in total. Duplicates are kept. Not together with fromTracklist."
+        },
+        "fromTracklist": {
+          "description": "true to add the tracks of the current tracklist, in order (at most 500). Not together with trackUris. false is the same as omitting it.",
+          "type": "boolean"
+        },
+        "position": {
+          "description": "0-based position to insert the tracks at (0 = start); the track there and later ones move down. Omit to append.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks added."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "0-based position of the first added track."
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the playlist after the change."
+        }
+      },
+      "required": [
+        "uri",
+        "added",
+        "position",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "playlists_remove_tracks",
+    "title": "Remove tracks from a stored playlist",
+    "description": "Remove tracks from a stored playlist by their 0-based positions from playlists_get. Each entry also names the track URI expected at that position; if any does not match (the playlist changed), nothing is removed. Other tracks keep their order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "tracks": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position of the track in the playlist."
+              },
+              "uri": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+                "description": "URI of the track expected at that position."
+              }
+            },
+            "required": [
+              "position",
+              "uri"
+            ]
+          },
+          "description": "Tracks to remove, each as its 0-based position and the track URI at that position, both from playlists_get. Each position may appear only once."
+        }
+      },
+      "required": [
+        "uri",
+        "tracks"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks removed."
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the playlist after the change."
+        }
+      },
+      "required": [
+        "uri",
+        "removed",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "playlists_delete",
+    "title": "Delete a stored playlist",
+    "description": "Delete a stored playlist permanently. Returns the deleted playlist's uri, name and track count. Its tracks stay in the library; only the playlist is removed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "URI of the deleted playlist."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks the deleted playlist held."
+        }
+      },
+      "required": [
+        "uri",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
   }
 ]

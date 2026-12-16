@@ -97,6 +97,32 @@ describe("Mopidy errors", () => {
     expect(error.uris).toEqual(uris);
   });
 
+  it("Unknown URI message with a specific source", () => {
+    const error = new MopidyUnknownUriError(
+      ["m3u:Gone.m3u8"],
+      undefined,
+      "Copy the URI exactly from playlists_list, then retry.",
+    );
+    expect(toErrorResult(error).isError).toBe(true);
+    expect(text(error)).toBe(
+      'Mopidy found nothing for "m3u:Gone.m3u8". Copy the URI exactly from playlists_list, then retry.',
+    );
+    expect(text(error)).not.toContain("library_search");
+  });
+
+  it("Unknown URI message with a specific source and a disabled scheme", () => {
+    const error = new MopidyUnknownUriError(
+      ["spotify:playlist:abc"],
+      ["file", "m3u"],
+      "Copy the URI exactly from playlists_list, then retry.",
+    );
+    expect(toErrorResult(error).isError).toBe(true);
+    expect(text(error)).toBe(
+      'No enabled Mopidy backend handles "spotify:playlist:abc". Enabled URI schemes: file, m3u. Copy the URI exactly from playlists_list, then retry.',
+    );
+    expect(text(error)).not.toContain("library_search");
+  });
+
   it("Unsupported operation message names a next step", () => {
     const error = new MopidyUnsupportedError(
       'search within "file:"',

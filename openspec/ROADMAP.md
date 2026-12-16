@@ -31,7 +31,7 @@ The Wave 2 specs may start once the `add-library-tools` design is approved. They
 |---|---|---|---|
 | `add-playback-tools` | `playback` | play, pause, resume, stop, next, previous, seek, current track, state and position, stream title; read-only `history` access | impl (spec approved after 1 revision) |
 | `add-tracklist-tools` | `tracklist` | add, remove, clear, move, shuffle, list with pagination, playback options (random, repeat, single, consume) | merged (#15) |
-| `add-mixer-and-playlist-tools` | `mixer`, `playlists` | volume and mute; list, view, create, save, delete playlists | impl (spec approved after 1 revision) |
+| `add-mixer-and-playlist-tools` | `mixer`, `playlists` | volume and mute; list, view, create, save, delete playlists | merged (#19) |
 
 `library.refresh` and `playlists.refresh` are admin operations. Each spec decides whether to expose them and records why.
 
