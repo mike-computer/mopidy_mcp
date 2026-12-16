@@ -120,6 +120,7 @@ Flags take precedence over environment variables.
 | `playback_next`         | `playback`  | no        | Skip to the next track, keeping the state; fails at the end instead of stopping.          |
 | `playback_previous`     | `playback`  | no        | Go back to the previous track, keeping the state; fails at the start.                     |
 | `playback_seek`         | `playback`  | no        | Seek within the current track while playing or paused.                                    |
+| `playback_get_history`  | `playback`  | yes       | Recently played tracks, newest first, with their start times.                             |
 
 ## Development
 

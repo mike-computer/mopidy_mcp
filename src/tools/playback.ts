@@ -12,10 +12,16 @@ import {
   MopidyUnsupportedError,
   notInTracklistError,
 } from "../mopidy/errors.js";
-import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
+import { historyApi } from "../mopidy/history.js";
+import type {
+  HistoryEntryModel,
+  PlaybackStateModel,
+  TlTrackModel,
+} from "../mopidy/models.js";
 import { playbackApi } from "../mopidy/playback.js";
 import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
+import { pageInput, pageOutput, paginate } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
 
 /** The status object every playback tool except the history returns (D2). */
@@ -448,6 +454,59 @@ const seek = defineTool({
   },
 });
 
+const historyEntryOutput = z.object({
+  playedAtMs: z
+    .number()
+    .int()
+    .positive()
+    .describe(
+      "When the track started playing, in milliseconds since the Unix epoch (UTC).",
+    ),
+  uri: z.string().describe("Track URI."),
+  name: z
+    .string()
+    .optional()
+    .describe(
+      'Artist names and track title as Mopidy recorded them, for example "Artist - Title".',
+    ),
+});
+
+/** The Ref's `type` is always `track` in the history, so it is dropped (D8). */
+function formatHistoryEntry([playedAtMs, ref]: HistoryEntryModel): z.output<
+  typeof historyEntryOutput
+> {
+  return {
+    playedAtMs,
+    uri: ref.uri,
+    ...(ref.name !== null && ref.name !== "" && { name: ref.name }),
+  };
+}
+
+const getHistory = defineTool({
+  name: "playback_get_history",
+  toolset: "playback",
+  title: "Get the playback history",
+  description:
+    "List tracks Mopidy has started playing, newest first, with playedAtMs (Unix epoch milliseconds), uri and name. The history is kept by the Mopidy server since it started (or restored from its saved state) and covers every client, not only this one. Paginated: pass nextOffset as offset for older entries.",
+  inputSchema: z.object({
+    ...pageInput({ defaultLimit: 50, maxLimit: 200 }),
+  }),
+  outputSchema: z.object({
+    items: z
+      .array(historyEntryOutput)
+      .describe("Played tracks on this page, newest first."),
+    ...pageOutput,
+  }),
+  annotations: READ_ONLY,
+  handler: async ({ limit, offset }, { client }) => {
+    const history = await client.call((mopidy) =>
+      historyApi(mopidy).getHistory(),
+    );
+    const page = paginate(history, { limit, offset });
+    return { ...page, items: page.items.map(formatHistoryEntry) };
+  },
+});
+
 export const playbackTools: readonly Tool[] = [
   getStatus,
   play,
@@ -456,4 +515,5 @@ export const playbackTools: readonly Tool[] = [
   next,
   previous,
   seek,
+  getHistory,
 ];

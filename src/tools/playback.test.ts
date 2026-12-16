@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectClient } from "../../test/helpers/connect.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
-import { tlTrack } from "../../test/helpers/models.js";
+import { ref, tlTrack } from "../../test/helpers/models.js";
 import { loadConfig } from "../config.js";
 import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
 import { createServer } from "../server.js";
@@ -966,5 +966,96 @@ describe("playback_seek", () => {
     expect(result.text).toBe(
       `Mopidy cannot seek in ${TONE_440}: its backend reported that the seek failed. Retry once; if it fails again, restart the track with playback_play and its tlid.`,
     );
+  });
+});
+
+describe("playback_get_history", () => {
+  it("History lists recently played tracks newest first", async () => {
+    const client = await setup();
+    fake.respond("core.history.get_history", [
+      [
+        1797416700555,
+        ref(
+          "youtube:video:RUMRPiddoYM",
+          "Music in Space (Channel) - Pure Sine Wave A | 440 Hz",
+          "track",
+        ),
+      ],
+      [1797416612156, ref(TONE_440, "tone-440.wav", "track")],
+    ]);
+    const result = await call(client, "playback_get_history");
+    expect(callsOf("core.history.get_history")).toEqual([
+      { method: "core.history.get_history", params: undefined },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      items: [
+        {
+          playedAtMs: 1797416700555,
+          uri: "youtube:video:RUMRPiddoYM",
+          name: "Music in Space (Channel) - Pure Sine Wave A | 440 Hz",
+        },
+        {
+          playedAtMs: 1797416612156,
+          uri: TONE_440,
+          name: "tone-440.wav",
+        },
+      ],
+      total: 2,
+      nextOffset: null,
+    });
+  });
+
+  it("History is paginated", async () => {
+    const client = await setup();
+    fake.respond(
+      "core.history.get_history",
+      Array.from({ length: 120 }, (_, i) => [
+        1797416700000 - i * 1000,
+        ref(
+          `file:///music/track-${String(i + 1)}.wav`,
+          `#${String(i + 1)}`,
+          "track",
+        ),
+      ]),
+    );
+    const result = await call(client, "playback_get_history", {
+      limit: 50,
+      offset: 100,
+    });
+    const content = result.structuredContent as {
+      items: { name: string }[];
+      total: number;
+      nextOffset: number | null;
+    };
+    expect(content.items.map((item) => item.name)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `#${String(101 + i)}`),
+    );
+    expect(content.total).toBe(120);
+    expect(content.nextOffset).toBeNull();
+  });
+
+  it("Empty history", async () => {
+    const client = await setup();
+    fake.respond("core.history.get_history", []);
+    const result = await call(client, "playback_get_history");
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      items: [],
+      total: 0,
+      nextOffset: null,
+    });
+  });
+
+  it("omits the name of an entry whose Ref name is empty", async () => {
+    const client = await setup();
+    fake.respond("core.history.get_history", [
+      [1797416612156, ref(TONE_440, "", "track")],
+    ]);
+    const result = await call(client, "playback_get_history");
+    expect(result.structuredContent).toStrictEqual({
+      items: [{ playedAtMs: 1797416612156, uri: TONE_440 }],
+      total: 1,
+      nextOffset: null,
+    });
   });
 });
