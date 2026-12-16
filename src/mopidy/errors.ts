@@ -40,6 +40,51 @@ export class MopidyServerError extends MopidyError {
   }
 }
 
+const MAX_QUOTED_URIS = 5;
+
+/** Up to five quoted URIs, then "and N more" (spec: long URI lists are truncated). */
+function quoteUris(uris: readonly string[]): string {
+  const quoted = uris
+    .slice(0, MAX_QUOTED_URIS)
+    .map((uri) => JSON.stringify(uri))
+    .join(", ");
+  const rest = uris.length - MAX_QUOTED_URIS;
+  return rest > 0 ? `${quoted} and ${String(rest)} more` : quoted;
+}
+
+/**
+ * Mopidy found nothing for the URIs. With `enabledSchemes`, at least one URI's
+ * scheme has no enabled backend, so the message lists the enabled schemes.
+ */
+export class MopidyUnknownUriError extends MopidyError {
+  override name = "MopidyUnknownUriError";
+  constructor(
+    readonly uris: readonly string[],
+    readonly enabledSchemes?: readonly string[],
+  ) {
+    super(
+      enabledSchemes === undefined
+        ? `Mopidy found nothing for ${quoteUris(uris)}. Copy the URI exactly from library_search or library_browse results, then retry.`
+        : `No enabled Mopidy backend handles ${quoteUris(uris)}. Enabled URI schemes: ${enabledSchemes.join(", ")}. Use a URI with one of these schemes, for example from library_search or library_browse.`,
+    );
+  }
+}
+
+/**
+ * No enabled backend in scope supports the operation. Not for validation
+ * errors Mopidy reports (those are MopidyServerError).
+ */
+export class MopidyUnsupportedError extends MopidyError {
+  override name = "MopidyUnsupportedError";
+  constructor(
+    readonly operation: string,
+    readonly reason: string,
+    readonly nextStep: string,
+  ) {
+    super(`Mopidy cannot ${operation}: ${reason}. ${nextStep}`);
+  }
+}
+
 // A type alias (not an interface) so it stays assignable to the SDK's
 // index-signature result type.
 export type ErrorResult = {
