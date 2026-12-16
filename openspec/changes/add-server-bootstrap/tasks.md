@@ -19,11 +19,11 @@ Rules for every task:
 
 ## 3. Mopidy client wrapper
 
-- [ ] 3.1 Create `test/helpers/fake-mopidy.ts`, an EventEmitter fake with `goOnline`, `goOffline`, `hangNext`, `failNext`, a scriptable `getVersion` / `getUriSchemes`, and `close`. Verify with a small self-test that the events and scripted results behave as described.
-- [ ] 3.2 Implement `src/mopidy/errors.ts`: the typed errors `MopidyOfflineError`, `MopidyTimeoutError`, `MopidyConnectionLostError` and `MopidyServerError`, plus `toErrorResult()` with actionable messages. Verify with unit tests asserting each message names the cause and a next step (the offline message includes the Mopidy URL).
-- [ ] 3.3 Implement `src/mopidy/client.ts`. It holds state from `state:online` / `state:offline` and creates mopidy.js with backoff 1000 to 30000 ms and a stderr console. Verify with fake-timer tests for F1, F2 and F7: "Mopidy down at startup", "Connection comes up during the wait", "Still offline after the wait" and "Mopidy restarts".
-- [ ] 3.4 Add the per-call timeout and error mapping to `call()`. Verify with fake-timer tests for F3, F4, F5 and F6: "Mopidy never answers", "Late response", "Drop mid-call", "Mopidy rejects a request" and concurrent calls with one timeout. Also assert no unhandled rejection: register an `unhandledRejection` listener and expect zero calls.
-- [ ] 3.5 Verify F12: after 1000 mixed calls (success, timeout, offline), the fake's listener counts and pending timers (`vi.getTimerCount()`) return to baseline.
+- [x] 3.1 Create `test/helpers/fake-mopidy.ts`, an EventEmitter fake with `goOnline`, `goOffline`, `hangNext`, `failNext`, a scriptable `getVersion` / `getUriSchemes`, and `close`. Verify with a small self-test that the events and scripted results behave as described.
+- [x] 3.2 Implement `src/mopidy/errors.ts`: the typed errors `MopidyOfflineError`, `MopidyTimeoutError`, `MopidyConnectionLostError` and `MopidyServerError`, plus `toErrorResult()` with actionable messages. Verify with unit tests asserting each message names the cause and a next step (the offline message includes the Mopidy URL).
+- [x] 3.3 Implement `src/mopidy/client.ts`. It holds state from `state:online` / `state:offline` and creates mopidy.js with backoff 1000 to 30000 ms and a stderr console. Verify with fake-timer tests for F1, F2 and F7: "Mopidy down at startup", "Connection comes up during the wait", "Still offline after the wait" and "Mopidy restarts".
+- [x] 3.4 Add the per-call timeout and error mapping to `call()`. Verify with fake-timer tests for F3, F4, F5 and F6: "Mopidy never answers", "Late response", "Drop mid-call", "Mopidy rejects a request" and concurrent calls with one timeout. Also assert no unhandled rejection: register an `unhandledRejection` listener and expect zero calls.
+- [x] 3.5 Verify F12: after 1000 mixed calls (success, timeout, offline), the fake's listener counts and pending timers (`vi.getTimerCount()`) return to baseline.
 
 ## 4. Tool registry and server factory
 
