@@ -266,6 +266,20 @@ export class FakeMopidy extends EventEmitter {
     lookup: (params?: unknown) => this.request("core.playlists.lookup", params),
     getUriSchemes: (params?: unknown) =>
       this.request("core.playlists.get_uri_schemes", params),
+    asList: (params?: unknown) =>
+      this.request("core.playlists.as_list", params),
+    create: (params?: unknown) => this.request("core.playlists.create", params),
+    save: (params?: unknown) => this.request("core.playlists.save", params),
+    delete: (params?: unknown) => this.request("core.playlists.delete", params),
+  };
+
+  readonly mixer = {
+    getVolume: (params?: unknown) =>
+      this.request("core.mixer.get_volume", params),
+    setVolume: (params?: unknown) =>
+      this.request("core.mixer.set_volume", params),
+    getMute: (params?: unknown) => this.request("core.mixer.get_mute", params),
+    setMute: (params?: unknown) => this.request("core.mixer.set_mute", params),
   };
 
   /** Number of times connect() actually opened a (simulated) WebSocket. */

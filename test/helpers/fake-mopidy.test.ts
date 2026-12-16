@@ -420,3 +420,102 @@ describe("FakeMopidy playback, history and hangOn", () => {
     expect(fake.pendingCount).toBe(1);
   });
 });
+
+describe("FakeMopidy mixer and playlist writes", () => {
+  it("answers a scripted core.mixer.get_volume", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.mixer.get_volume", 37);
+    await expect(fake.mixer.getVolume()).resolves.toBe(37);
+  });
+
+  it("routes every mixer method and the playlist writes under their Mopidy names", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    const mixer = {
+      getVolume: "get_volume",
+      setVolume: "set_volume",
+      getMute: "get_mute",
+      setMute: "set_mute",
+    } as const;
+    const playlists = {
+      asList: "as_list",
+      create: "create",
+      save: "save",
+      delete: "delete",
+    } as const;
+    for (const name of Object.values(mixer))
+      fake.respond(`core.mixer.${name}`, null);
+    for (const name of Object.values(playlists))
+      fake.respond(`core.playlists.${name}`, null);
+    for (const key of Object.keys(mixer) as (keyof typeof mixer)[])
+      await fake.mixer[key]({});
+    for (const key of Object.keys(playlists) as (keyof typeof playlists)[])
+      await fake.playlists[key]({});
+    expect(fake.sent).toEqual([
+      ...Object.values(mixer).map((name) => `core.mixer.${name}`),
+      ...Object.values(playlists).map((name) => `core.playlists.${name}`),
+    ]);
+    expect(fake.unexpectedCalls).toEqual([]);
+  });
+
+  it("records playlists.save with its params", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    const playlist = { __model__: "Playlist", uri: "m3u:a.m3u8", tracks: [] };
+    fake.respond("core.playlists.save", (params) => params);
+    await fake.playlists.save({ playlist });
+    expect(fake.calls).toEqual([
+      { method: "core.playlists.save", params: { playlist } },
+    ]);
+  });
+
+  it("hangNext, goOffline and failOn apply to the new methods", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.mixer.set_volume", true);
+    fake.respond("core.playlists.delete", true);
+    fake.hangNext();
+    const hung = fake.mixer.setVolume({ volume: 40 });
+    expect(fake.pendingCount).toBe(1);
+    fake.goOffline();
+    await expect(hung).rejects.toThrow("WebSocket closed");
+    await expect(
+      fake.playlists.delete({ uri: "m3u:a" }),
+    ).rejects.toBeInstanceOf(ConnectionError);
+    fake.goOnline();
+    fake.failOn("core.playlists.delete", "Application error");
+    await expect(
+      fake.playlists.delete({ uri: "m3u:a" }),
+    ).rejects.toBeInstanceOf(ServerError);
+    await expect(fake.playlists.delete({ uri: "m3u:a" })).resolves.toBe(true);
+  });
+
+  it("records an unscripted core.playlists.delete in unexpectedCalls", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    await expect(fake.playlists.delete({ uri: "m3u:a" })).rejects.toThrow(
+      "core.playlists.delete",
+    );
+    expect(fake.unexpectedCalls).toEqual([
+      { method: "core.playlists.delete", params: { uri: "m3u:a" } },
+    ]);
+  });
+
+  it("settles a call only when the promise a respond function returns settles", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    fake.respond("core.playlists.as_list", () => gate.then(() => ["late"]));
+    let settled = false;
+    const call = fake.playlists.asList().then((value) => {
+      settled = true;
+      return value;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    open();
+    await expect(call).resolves.toEqual(["late"]);
+  });
+});
