@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "project": ["src/**/*.ts", "test/**/*.ts"],
+  "ignoreDependencies": [
+    "@modelcontextprotocol/node",
+    "@modelcontextprotocol/server",
+    "mopidy",
+    "zod"
+  ]
+}

@@ -17,13 +17,19 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:coverage": "vitest run --project unit --coverage",
+    "test:integration": "vitest run --project integration",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "depcruise": "depcruise src",
+    "knip": "knip",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "inspect": "pnpm build && npx @modelcontextprotocol/inspector node dist/index.js"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm depcruise && pnpm knip && pnpm test:coverage",
+    "inspect": "pnpm build && npx @modelcontextprotocol/inspector node dist/index.js",
+    "prepare": "lefthook install"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
@@ -34,12 +40,18 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^20.19.43",
+    "@vitest/coverage-v8": "^5.1.2",
+    "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "knip": "^6.56.0",
+    "lefthook": "^2.3.3",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }

@@ -1,0 +1,40 @@
+name: Integration (dev Mopidy)
+
+# Runs tests in test/integration against the real Mopidy from dev/mopidy.
+# Uses only file:///music (no network backends), never blocks PRs.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start dev Mopidy
+        run: |
+          touch dev/mopidy/yt_cookies.txt
+          cp dev/mopidy/secrets.conf.example dev/mopidy/secrets.conf
+          docker compose -f dev/mopidy/compose.yaml up -d --build
+          for i in $(seq 1 60); do
+            curl -sf localhost:6680/mopidy/rpc -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"core.get_version"}' && exit 0
+            sleep 2
+          done
+          docker compose -f dev/mopidy/compose.yaml logs
+          exit 1
+      - run: pnpm test:integration
+        env:
+          MOPIDY_URL: ws://localhost:6680/mopidy/ws
+      - if: failure()
+        run: docker compose -f dev/mopidy/compose.yaml logs
