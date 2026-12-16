@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { pageInput, pageOutput, paginate } from "./pagination.js";
+import {
+  pageInput,
+  pageNextOffset,
+  pageOutput,
+  paginate,
+} from "./pagination.js";
 
 const input = z.object(pageInput({ defaultLimit: 50, maxLimit: 200 }));
 const output = z.object({ items: z.array(z.number()), ...pageOutput });
@@ -54,4 +59,17 @@ describe("pagination", () => {
       "Number of items to skip; pass nextOffset from the previous result.",
     );
   });
+});
+
+describe("pageNextOffset", () => {
+  it.each([
+    [120, 50, 50, 100],
+    [100, 50, 50, null],
+    [3, 50, 10, null],
+  ])(
+    "for total %i, limit %i and offset %i is %s",
+    (total, limit, offset, expected) => {
+      expect(pageNextOffset(total, { limit, offset })).toBe(expected);
+    },
+  );
 });

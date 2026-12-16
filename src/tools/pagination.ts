@@ -1,5 +1,6 @@
-// limit/offset pagination over whole lists (design.md S4). Mopidy has no
-// server-side paging, so a tool fetches the full list and slices it here.
+// limit/offset pagination (design.md S4). Most of Mopidy has no server-side
+// paging, so a tool fetches the full list and slices it here; the tracklist
+// pages on the server and uses only pageNextOffset.
 import { z } from "zod";
 
 /** The `limit` and `offset` input fields, to spread into a tool's input schema. */
@@ -50,16 +51,24 @@ export const pageOutput = {
     ),
 };
 
+/** The offset of the page after this one, or null when it is the last. */
+export function pageNextOffset(
+  total: number,
+  { limit, offset }: { limit: number; offset: number },
+): number | null {
+  const next = offset + limit;
+  return next < total ? next : null;
+}
+
 /** One page of `items`. An offset past the end is an empty page, not an error. */
 export function paginate<T>(
   items: readonly T[],
   { limit, offset }: { limit: number; offset: number },
 ): { items: T[]; total: number; nextOffset: number | null } {
   const total = items.length;
-  const next = offset + limit;
   return {
-    items: items.slice(offset, next),
+    items: items.slice(offset, offset + limit),
     total,
-    nextOffset: next < total ? next : null,
+    nextOffset: pageNextOffset(total, { limit, offset }),
   };
 }
