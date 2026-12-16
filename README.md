@@ -1,19 +1,34 @@
 # mopidy-mcp
 
-An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
+[![npm](https://img.shields.io/npm/v/mopidy-mcp)](https://www.npmjs.com/package/mopidy-mcp)
+[![CI](https://github.com/mike-computer/mopidy_mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/mike-computer/mopidy_mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> Status: 0.2.0; tool names and inputs may still change before 1.0. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `playback` tools (status, play, pause, stop, next, previous, seek, history), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete).
+An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server: search, queue, play, adjust the volume and manage playlists. It works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …), discovered at runtime.
+
+> Status: pre-1.0. Tool names and inputs may still change before 1.0.
+
+## What you can ask
+
+- _"Play something by Miles Davis."_
+- _"What's playing right now?"_
+- _"Queue the rest of this album after the current song."_
+- _"Shuffle the upcoming tracks and turn the volume down a bit."_
+- _"Save the current queue as a playlist called Friday night."_
 
 ## Requirements
 
-- Node.js 24 or newer
-- A running Mopidy server with the HTTP frontend enabled (default `ws://localhost:6680/mopidy/ws`)
+- Node.js 24 or newer (or Docker, see [Other ways to run](#other-ways-to-run)).
+- Mopidy with its HTTP frontend enabled (on by default, `ws://localhost:6680/mopidy/ws`). If Mopidy runs on another machine, make it listen on the network in `mopidy.conf`, then use that machine's address in `MOPIDY_URL`:
 
-## Usage
+  ```ini
+  [http]
+  hostname = 0.0.0.0
+  ```
 
-### stdio (default)
+## Getting started
 
-Add it to your MCP client, for example Claude Desktop's `claude_desktop_config.json`:
+Every client runs the same command, `npx -y mopidy-mcp`, with `MOPIDY_URL` pointing at Mopidy. Most clients accept this standard config:
 
 ```json
 {
@@ -27,19 +42,92 @@ Add it to your MCP client, for example Claude Desktop's `claude_desktop_config.j
 }
 ```
 
+<details>
+<summary>Claude Code</summary>
+
+```bash
+claude mcp add mopidy -e MOPIDY_URL=ws://localhost:6680/mopidy/ws -- npx -y mopidy-mcp
+```
+
+Add `-s user` to make it available in every project.
+
+</details>
+
+<details>
+<summary>Claude Desktop</summary>
+
+Open **Settings → Developer → Edit Config** and add the standard config to `claude_desktop_config.json`, then restart Claude Desktop. See the [MCP user guide](https://modelcontextprotocol.io/quickstart/user).
+
+</details>
+
+<details>
+<summary>Codex</summary>
+
+```bash
+codex mcp add mopidy --env MOPIDY_URL=ws://localhost:6680/mopidy/ws -- npx -y mopidy-mcp
+```
+
+Or add it to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.mopidy]
+command = "npx"
+args = ["-y", "mopidy-mcp"]
+env = { MOPIDY_URL = "ws://localhost:6680/mopidy/ws" }
+```
+
+</details>
+
+<details>
+<summary>Cursor</summary>
+
+[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor">](https://cursor.com/en/install-mcp?name=mopidy&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1vcGlkeS1tY3AiXSwiZW52Ijp7Ik1PUElEWV9VUkwiOiJ3czovL2xvY2FsaG9zdDo2NjgwL21vcGlkeS93cyJ9fQ%3D%3D)
+
+Or add the standard config to `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project).
+
+</details>
+
+<details>
+<summary>Gemini CLI</summary>
+
+```bash
+gemini mcp add -s user -e MOPIDY_URL=ws://localhost:6680/mopidy/ws mopidy npx -y mopidy-mcp
+```
+
+Or add the standard config to `~/.gemini/settings.json`.
+
+</details>
+
+<details>
+<summary>VS Code (GitHub Copilot)</summary>
+
+[<img src="https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square" alt="Install in VS Code">](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522mopidy%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522mopidy-mcp%2522%255D%252C%2522env%2522%253A%257B%2522MOPIDY_URL%2522%253A%2522ws%253A%2F%2Flocalhost%253A6680%2Fmopidy%2Fws%2522%257D%257D)
+
+Or from a terminal:
+
+```bash
+code --add-mcp '{"name":"mopidy","command":"npx","args":["-y","mopidy-mcp"],"env":{"MOPIDY_URL":"ws://localhost:6680/mopidy/ws"}}'
+```
+
+</details>
+
+Other clients: use the standard config, or see their MCP documentation. To check the setup, ask the agent for the Mopidy status: `server_get_status` reports whether it is connected, the Mopidy version and the enabled backends.
+
+## Other ways to run
+
 ### Streamable HTTP
+
+Serve one instance on the network for several clients:
 
 ```bash
 MOPIDY_MCP_TOKEN=change-me npx mopidy-mcp --transport http --host 0.0.0.0 --port 3000 --allowed-hosts music.lan
 ```
 
-The MCP endpoint is `http://<host>:<port>/mcp`. Clients send `Authorization: Bearer <token>` when a token is set.
-
-The server starts even when Mopidy is down, reconnects automatically, and reports connection problems as tool errors.
+The MCP endpoint is `http://<host>:<port>/mcp`. Clients send `Authorization: Bearer <token>` when a token is set. See [Security](#security) before exposing it.
 
 ### Docker
 
-The image `ghcr.io/mike-computer/mopidy-mcp` (tags: the version, e.g. `0.1.0`, and `latest` for stable releases; amd64 and arm64) runs the same CLI as a non-root user. It keeps the CLI defaults: stdio, and HTTP bound to `127.0.0.1` unless you say otherwise. Inside a container `localhost` is the container itself, so point `MOPIDY_URL` at the Mopidy host: `host.docker.internal` (Docker Desktop, or Linux with `--add-host=host.docker.internal:host-gateway`), the host's LAN name or IP, or use `--network host` on Linux.
+The image `ghcr.io/mike-computer/mopidy-mcp` (tags: each release version and `latest`; amd64 and arm64) runs the same CLI as a non-root user. It keeps the CLI defaults: stdio, and HTTP bound to `127.0.0.1` unless you say otherwise. Inside a container `localhost` is the container itself, so point `MOPIDY_URL` at the Mopidy host: `host.docker.internal` (Docker Desktop, or Linux with `--add-host=host.docker.internal:host-gateway`), the host's LAN name or IP, or use `--network host` on Linux.
 
 stdio: the MCP client starts the container and talks to it over stdin/stdout, so `-i` is required.
 
@@ -132,7 +220,7 @@ Flags take precedence over environment variables.
 
 ## Resources
 
-The server also exposes Mopidy's current state as MCP resources (`application/json`). Resources are read-only; each one is listed only when its toolset is enabled with `--toolsets`, and all of them stay available in read-only mode.
+The server also exposes Mopidy's current state as read-only MCP resources (`application/json`). Each one is listed only when its toolset is enabled, and all of them stay available in read-only mode.
 
 | Resource             | Toolset     | Content                                        |
 | -------------------- | ----------- | ---------------------------------------------- |
@@ -141,13 +229,24 @@ The server also exposes Mopidy's current state as MCP resources (`application/js
 | `mopidy://mixer`     | `mixer`     | Same as `mixer_get_state`.                     |
 | `mopidy://playlists` | `playlists` | Same as `playlists_list` (first 50 playlists). |
 
-When Mopidy reports a change, the server sends `notifications/resources/updated` for the affected resources, at most once per resource every 250 ms, and once for every resource when the connection to Mopidy comes up or is lost. Who receives them depends on the transport and the client's protocol version:
+When Mopidy reports a change, clients that subscribed get `notifications/resources/updated` (at most once per resource every 250 ms, and for every resource when the connection to Mopidy comes up or is lost). A notification only names the resource; read it again for the new state. Playback position advancing on its own sends no notification.
+
+<details>
+<summary>Who receives notifications</summary>
 
 - **stdio, 2025-era clients** (`initialize`): subscribe with `resources/subscribe` and get notifications only for the URIs they subscribed to.
 - **stdio and Streamable HTTP, protocol 2026-07-28 clients**: open `subscriptions/listen` with `resourceSubscriptions`.
 - **Streamable HTTP, 2025-era clients**: no notifications, because the server answers them one request at a time without a channel back to the client. `resources.subscribe` is not offered to them; they can still list and read every resource.
 
-A notification only names the resource; read it again to get the new state. Playback position advancing on its own sends no notification.
+</details>
+
+## Troubleshooting
+
+- **The agent says Mopidy is offline.** Check that Mopidy is running and that `MOPIDY_URL` is right. If Mopidy is on another machine, set `hostname = 0.0.0.0` in its `[http]` section and check the firewall allows port 6680. In Docker, `localhost` is the container itself (see [Docker](#docker)). The server starts anyway and reconnects on its own.
+- **A source is missing from search results.** Only enabled Mopidy backends are searched; `server_get_status` lists their URI schemes. Install and configure the Mopidy extension for that source.
+- **A stream takes a while to start.** Streaming backends such as YouTube can take 10 seconds or more before playback starts; the play tools wait for it.
+- **Spotify tracks do not play.** Playback through Mopidy-Spotify needs a Spotify Premium account.
+- **Logs.** The server logs to stderr, which your MCP client keeps in its MCP server logs (for Claude Desktop, see [Getting logs](https://modelcontextprotocol.io/quickstart/user)).
 
 ## Development
 
