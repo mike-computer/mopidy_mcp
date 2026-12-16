@@ -29,3 +29,20 @@ export const ConnectionError: ErrorClass = runtime.ConnectionError;
 export const ServerError: ServerErrorClass = runtime.ServerError;
 
 export { Mopidy };
+
+type ControllerKey =
+  "library" | "playback" | "tracklist" | "playlists" | "mixer" | "history";
+
+/**
+ * A core controller of a connected mopidy.js instance. mopidy.js creates the
+ * controllers from `core.describe` before it emits "state:online", so this only
+ * throws if called outside `MopidyClient.call` (design.md D9).
+ */
+export function controller<K extends ControllerKey>(
+  mopidy: Mopidy,
+  key: K,
+): NonNullable<Mopidy[K]> {
+  const found = mopidy[key];
+  if (found === undefined) throw new Error("Mopidy core API is not loaded");
+  return found;
+}
