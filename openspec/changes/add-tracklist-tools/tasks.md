@@ -21,7 +21,7 @@ Rules for every task:
   - every builder returns an `instanceof MopidyPreconditionError` whose `operation`, `reason` and `nextStep` match the table.
   - The existing `MopidyUnknownUriError` tests pass unchanged (byte-identical messages).
 - [x] 1.3 `pageNextOffset(total, { limit, offset })` in `src/tools/pagination.ts`, with `paginate` using it (D10). Verify with new cases in `src/tools/pagination.test.ts`: `(120, { limit: 50, offset: 50 })` is 100, `(100, { limit: 50, offset: 50 })` is null, and `(3, { limit: 50, offset: 10 })` is null. The existing `paginate` tests must pass unchanged.
-- [ ] 1.4 Extend `test/helpers/fake-mopidy.ts` (D-C, D10): the `tracklist`, `playback` and `playlists` objects with exactly the methods D10 lists, the `playlistUriSchemes = ["m3u"]` default answer for `core.playlists.get_uri_schemes`, and `failOn(method, message, data?)`. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
+- [x] 1.4 Extend `test/helpers/fake-mopidy.ts` (D-C, D10): the `tracklist`, `playback` and `playlists` objects with exactly the methods D10 lists, the `playlistUriSchemes = ["m3u"]` default answer for `core.playlists.get_uri_schemes`, and `failOn(method, message, data?)`. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - a scripted `core.tracklist.slice` answer is returned and recorded in `calls` with its params
   - an unscripted `core.tracklist.clear` rejects and is recorded in `unexpectedCalls`
   - `fake.playlists.getUriSchemes()` answers `["m3u"]` without scripting

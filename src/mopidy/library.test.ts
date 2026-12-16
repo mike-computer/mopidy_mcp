@@ -76,8 +76,9 @@ describe("controller", () => {
   });
 
   it("throws when the controller is missing", () => {
-    expect(() =>
-      controller(new FakeMopidy() as unknown as Mopidy, "playback"),
-    ).toThrow("Mopidy core API is not loaded");
+    // A mopidy.js instance before core.describe has created its controllers.
+    expect(() => controller({} as unknown as Mopidy, "playback")).toThrow(
+      "Mopidy core API is not loaded",
+    );
   });
 });
