@@ -9,8 +9,10 @@ import { libraryApi } from "../mopidy/library.js";
 import {
   albumOutput,
   artistOutput,
+  imageOutput,
   formatAlbum,
   formatArtist,
+  formatImage,
   formatRef,
   formatTrack,
   refOutput,
@@ -18,7 +20,12 @@ import {
 } from "./format.js";
 import { pageInput, pageOutput, paginate } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
-import { assertSchemesEnabled, uriField, urisField } from "./uri.js";
+import {
+  assertSchemesEnabled,
+  findUnhandledUris,
+  uriField,
+  urisField,
+} from "./uri.js";
 
 const READ_ONLY = {
   readOnlyHint: true,
@@ -258,4 +265,56 @@ const lookup = defineTool({
   },
 });
 
-export const libraryTools: readonly Tool[] = [browse, search, lookup];
+const getImages = defineTool({
+  name: "library_get_images",
+  toolset: "library",
+  title: "Get images for URIs",
+  description:
+    "Get cover image URLs, with width and height when known, for track, album, artist or playlist URIs. A URI without images gets an empty list; many backends, such as local files, provide none.",
+  inputSchema: z.object({
+    uris: urisField(
+      "Track, album, artist or playlist URIs to get images for.",
+      50,
+    ),
+  }),
+  outputSchema: z.object({
+    results: z
+      .array(
+        z.object({
+          uri: z.string().describe("The requested URI."),
+          images: z
+            .array(imageOutput)
+            .describe("Images of this URI; empty when it has none."),
+        }),
+      )
+      .describe("One entry per requested URI, in input order."),
+  }),
+  annotations: READ_ONLY,
+  handler: async ({ uris }, { client }) => {
+    const unique = [...new Set(uris)];
+    const byUri = await client.call((mopidy) =>
+      libraryApi(mopidy).getImages(unique),
+    );
+    const results = unique.map((uri) => ({
+      uri,
+      images: (byUri[uri] ?? []).map(formatImage),
+    }));
+    if (results.every((result) => result.images.length === 0)) {
+      // Fail only when no URI could have had images (design.md D5).
+      const { unhandled, enabledSchemes } = await findUnhandledUris(
+        client,
+        unique,
+      );
+      if (unhandled.length === unique.length)
+        throw new MopidyUnknownUriError(unhandled, enabledSchemes);
+    }
+    return { results };
+  },
+});
+
+export const libraryTools: readonly Tool[] = [
+  browse,
+  search,
+  lookup,
+  getImages,
+];

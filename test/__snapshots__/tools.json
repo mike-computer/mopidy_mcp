@@ -566,5 +566,93 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "library_get_images",
+    "title": "Get images for URIs",
+    "description": "Get cover image URLs, with width and height when known, for track, album, artist or playlist URIs. A URI without images gets an empty list; many backends, such as local files, provide none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Track, album, artist or playlist URIs to get images for."
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "The requested URI."
+              },
+              "images": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string",
+                      "description": "Image URL."
+                    },
+                    "width": {
+                      "description": "Width in pixels, when known.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "description": "Height in pixels, when known.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "uri"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Images of this URI; empty when it has none."
+              }
+            },
+            "required": [
+              "uri",
+              "images"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One entry per requested URI, in input order."
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

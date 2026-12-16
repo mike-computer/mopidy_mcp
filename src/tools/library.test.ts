@@ -6,6 +6,7 @@ import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import {
   album,
   artist,
+  image,
   ref,
   searchResult,
   track,
@@ -684,5 +685,90 @@ describe("library_lookup", () => {
       "ValidationError: Expected a list of URIs, not 'x'",
     );
     expect(result.text).not.toContain("Traceback");
+  });
+});
+
+describe("library_get_images", () => {
+  it("Images for known URIs", async () => {
+    const client = await setup();
+    fake.respond("core.library.get_images", {
+      "youtube:video:gAjR4_CbPpQ": [
+        image("https://i.ytimg.com/vi/gAjR4_CbPpQ/hq720.jpg", 720, 404),
+      ],
+      "youtube:playlist:PL9u": [],
+    });
+    const result = await call(client, "library_get_images", {
+      uris: ["youtube:video:gAjR4_CbPpQ", "youtube:playlist:PL9u"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(fake.calls).toEqual([
+      {
+        method: "core.library.get_images",
+        params: {
+          uris: ["youtube:video:gAjR4_CbPpQ", "youtube:playlist:PL9u"],
+        },
+      },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      results: [
+        {
+          uri: "youtube:video:gAjR4_CbPpQ",
+          images: [
+            {
+              uri: "https://i.ytimg.com/vi/gAjR4_CbPpQ/hq720.jpg",
+              width: 720,
+              height: 404,
+            },
+          ],
+        },
+        { uri: "youtube:playlist:PL9u", images: [] },
+      ],
+    });
+  });
+
+  it("returns an empty list without isError for an enabled scheme without images", async () => {
+    const client = await setup();
+    fake.respond("core.library.get_images", {
+      "file:///music/tone-440.wav": [],
+    });
+    const result = await call(client, "library_get_images", {
+      uris: ["file:///music/tone-440.wav", "file:///music/tone-440.wav"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      results: [{ uri: "file:///music/tone-440.wav", images: [] }],
+    });
+    expect(fake.calls[0]?.params).toEqual({
+      uris: ["file:///music/tone-440.wav"],
+    });
+  });
+
+  it("Images for a URI whose scheme has no backend", async () => {
+    const client = await setup();
+    fake.respond("core.library.get_images", { "spotify:album:abc": [] });
+    const result = await call(client, "library_get_images", {
+      uris: ["spotify:album:abc"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"spotify:album:abc"');
+    expect(result.text).toContain("Enabled URI schemes: file, youtube.");
+  });
+
+  it("Images for a mixed batch with an unhandled scheme", async () => {
+    const client = await setup();
+    fake.respond("core.library.get_images", {
+      "spotify:album:abc": [],
+      "file:///music/tone-440.wav": [],
+    });
+    const result = await call(client, "library_get_images", {
+      uris: ["spotify:album:abc", "file:///music/tone-440.wav"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      results: [
+        { uri: "spotify:album:abc", images: [] },
+        { uri: "file:///music/tone-440.wav", images: [] },
+      ],
+    });
   });
 });

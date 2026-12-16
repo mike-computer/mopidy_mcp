@@ -3,6 +3,7 @@
 import type {
   AlbumModel,
   ArtistModel,
+  ImageModel,
   RefModel,
   SearchResultModel,
   TrackModel,
@@ -71,4 +72,12 @@ export function searchResult(
     artists: [],
     ...fields,
   };
+}
+
+export function image(
+  uri: string,
+  width: number | null = null,
+  height: number | null = null,
+): ImageModel {
+  return { __model__: "Image", uri, width, height };
 }
