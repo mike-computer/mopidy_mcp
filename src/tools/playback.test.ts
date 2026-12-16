@@ -948,6 +948,35 @@ describe("playback_next and playback_previous after the wait", () => {
     expect(callsOf("core.playback.previous")).toHaveLength(1);
   });
 
+  it("Next while the old track stays current", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(10), positionMs: 9000 },
+      11,
+    );
+    const result = await callAdvancing(client, "playback_next", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot skip to the next track: 3 s after the next command Mopidy is playing tlid 10, so tlid 11 did not start; it may be buffering or unplayable on its backend. Check playback_get_status in a few seconds. If it still does not show tlid 11, call playback_stop, then playback_play with a tlid from tracklist_list.",
+    );
+    expect(callsOf("core.playback.next")).toHaveLength(1);
+  });
+
+  it("names the previous command when the old track stays current", async () => {
+    const client = await setup();
+    scriptSkip(
+      "previous",
+      { state: "paused", tlTrack: tone(11), positionMs: 9000 },
+      10,
+    );
+    const result = await callAdvancing(client, "playback_previous", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Cannot go back to the previous track: 3 s after the previous command Mopidy is paused in tlid 11, so tlid 10 did not start",
+    );
+  });
+
   it("fails a skip that ends in another state with a track", async () => {
     const client = await setup();
     scriptSkip(

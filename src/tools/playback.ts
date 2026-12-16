@@ -186,6 +186,20 @@ async function sendCommand(
   }
 }
 
+/** E11: the track from before a skip is still current (D6, D11). */
+function skipNotStartedError(
+  direction: SkipDirection,
+  expectedTlid: number,
+  status: PlaybackStatus,
+): MopidyPreconditionError {
+  const tlid = `tlid ${String(expectedTlid)}`;
+  return new MopidyPreconditionError(
+    direction.operation,
+    `3 s after the ${direction.command} command Mopidy is ${describeStatus(status)}, so ${tlid} did not start; it may be buffering or unplayable on its backend`,
+    `Check playback_get_status in a few seconds. If it still does not show ${tlid}, call playback_stop, then playback_play with a tlid from tracklist_list.`,
+  );
+}
+
 const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -342,6 +356,7 @@ const stop = defineTool({
 
 /** What differs between next and previous (D6, E5-E7). */
 interface SkipDirection {
+  command: "next" | "previous";
   operation: string;
   /** E6 / E7: Mopidy reports no next (previous) track. */
   noTargetReason: string;
@@ -349,6 +364,7 @@ interface SkipDirection {
 }
 
 const NEXT: SkipDirection = {
+  command: "next",
   operation: "skip to the next track",
   noTargetReason:
     "there is no next track, because the current track is the last one to play and repeat is off",
@@ -357,6 +373,7 @@ const NEXT: SkipDirection = {
 };
 
 const PREVIOUS: SkipDirection = {
+  command: "previous",
   operation: "go back to the previous track",
   noTargetReason:
     "there is no previous track, because the current track is the first one and repeat, random and consume are off",
@@ -374,7 +391,7 @@ async function skip(
   direction: SkipDirection,
 ): Promise<PlaybackStatus> {
   const { client } = deps;
-  const isNext = direction === NEXT;
+  const isNext = direction.command === "next";
   const [beforeState, current, expectedTlid] = await client.call((mopidy) => {
     const tracklist = tracklistApi(mopidy);
     const playback = playbackApi(mopidy);
@@ -397,7 +414,8 @@ async function skip(
       direction.noTargetReason,
       direction.noTargetNextStep,
     );
-  await sendCommand(deps, isNext ? "next" : "previous", (mopidy) => {
+  const beforeTlid = current.tlid;
+  await sendCommand(deps, direction.command, (mopidy) => {
     const playback = playbackApi(mopidy);
     return isNext ? playback.next() : playback.previous();
   });
@@ -409,6 +427,11 @@ async function skip(
   // and clears the current track (design.md P18).
   if (!done && (status.track === undefined || status.state !== beforeState))
     throw skipFailedError(direction.operation, expectedTlid, status);
+  // Mopidy keeps the old track current until the new stream starts, so the
+  // new one is still buffering or could not be played (design.md D6). When
+  // expectedTlid is beforeTlid (a restart), the wait above already succeeded.
+  if (!done && status.track?.tlid === beforeTlid)
+    throw skipNotStartedError(direction, expectedTlid, status);
   // Otherwise Mopidy skipped an unplayable track and moved on to a later one.
   return status;
 }
