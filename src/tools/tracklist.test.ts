@@ -1079,3 +1079,41 @@ describe("tracklist_set_options", () => {
     expect(description).toContain("repeat + single repeats the current track");
   });
 });
+
+describe("tracklist tool list", () => {
+  it("Tracklist tool annotations", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    const hints = Object.fromEntries(
+      tools
+        .filter((tool) => tool.name.startsWith("tracklist_"))
+        .map((tool) => [
+          tool.name,
+          [
+            tool.annotations?.readOnlyHint,
+            tool.annotations?.destructiveHint,
+            tool.annotations?.idempotentHint,
+          ],
+        ]),
+    );
+    expect(hints).toStrictEqual({
+      tracklist_list: [true, false, true],
+      tracklist_add: [false, false, false],
+      tracklist_remove: [false, true, true],
+      tracklist_clear: [false, true, true],
+      tracklist_move: [false, false, false],
+      tracklist_shuffle: [false, true, false],
+      tracklist_set_options: [false, false, true],
+    });
+  });
+
+  it("Only tracklist_list in read-only mode", async () => {
+    const client = await setup(["--read-only"]);
+    const { tools } = await client.listTools();
+    expect(
+      tools
+        .map((tool) => tool.name)
+        .filter((name) => name.startsWith("tracklist_")),
+    ).toEqual(["tracklist_list"]);
+  });
+});

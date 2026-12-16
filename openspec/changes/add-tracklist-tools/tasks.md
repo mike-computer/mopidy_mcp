@@ -113,7 +113,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "Setting an option to its current value sends nothing" (assert no `core.tracklist.set_random`)
   - "Set options without any option" (assert `calls` is empty)
   - "Options description explains each mode"
-- [ ] 3.6 Verify the hints and the tool list:
+- [x] 3.6 Verify the hints and the tool list:
   - Add protocol tests in `src/tools/tracklist.test.ts` for "Tracklist tool annotations" (compare every tool's three hints with the spec table) and "Only tracklist_list in read-only mode" (read-only config).
   - Check that `test/invariants.test.ts` passes unchanged with the new tools.
   - Update `test/__snapshots__/tools.json` with `pnpm vitest run --project unit test/tools-snapshot.test.ts -u`, and review the diff: seven new `tracklist_` tools, existing tools unchanged.
