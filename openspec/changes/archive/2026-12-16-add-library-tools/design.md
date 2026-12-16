@@ -164,7 +164,9 @@ When a URI yields nothing, the tool calls `core.get_uri_schemes` once (through `
 |---|---|
 | object with string `message` and non-empty string `type` | `` `${type}: ${message}` `` (`"ValidationError: Expected a valid URI, not 'x'"`) |
 | object with string `message`, `type` missing, not a string, or empty | `message` alone, never `undefined:` or `: ` |
-| anything else (absent, not an object, `message` not a string) | `error.message`, as today (`"Application error"`) | `src/mopidy/lib.ts` types the runtime `ServerError` with `code?: number` and `data?: unknown`. This is a fix to existing shared code; without it, every Mopidy validation error reads "Application error".
+| anything else (absent, not an object, `message` not a string) | `error.message`, as today (`"Application error"`) |
+
+`src/mopidy/lib.ts` types the runtime `ServerError` with `code?: number` and `data?: unknown`. This is a fix to existing shared code; without it, every Mopidy validation error reads "Application error".
 
 ### D9. Typed controller façade in `src/mopidy/`
 
