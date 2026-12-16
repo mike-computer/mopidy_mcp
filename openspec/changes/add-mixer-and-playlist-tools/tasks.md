@@ -75,7 +75,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "Track URIs are resolved before the playlist is read" (order of methods in `fake.calls`)
   - a test that duplicate `trackUris` are looked up once and added twice
   - "Empty stored playlist next to other tracks is skipped" (`core.library.lookup` is sent for A only; the saved tracks end with A)
-- [ ] 4.2 Add the failure paths of `playlists_add_tracks` and its source refinement. Verify with tests for playlists:
+- [x] 4.2 Add the failure paths of `playlists_add_tracks` and its source refinement. Verify with tests for playlists:
   - "Unknown track URI adds nothing"
   - "Unknown stored playlist in trackUris adds nothing" (`core.playlists.lookup` answers null, so the URI passes through; script `core.library.lookup` with `{ "m3u:Gone.m3u8": [] }`; the text names the URI)
   - "Empty stored playlist adds nothing" (the text is exactly `Cannot add tracks: "m3u:Empty.m3u8" is an empty playlist. Choose another playlist, or add tracks to it first.`; no `core.library.lookup` in `fake.calls`)

@@ -442,3 +442,141 @@ describe("playlists_add_tracks", () => {
     expect(saves()[0]?.tracks.at(-1)?.uri).toBe(TONE_440);
   });
 });
+
+describe("playlists_add_tracks failures", () => {
+  const MISSING = "file:///music/missing.wav";
+
+  it("Unknown track URI adds nothing", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_440, MISSING],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`"${MISSING}"`);
+    expect(result.text).not.toContain(`"${TONE_440}"`);
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Unknown stored playlist in trackUris adds nothing", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    scriptLibrary({ [GONE]: [] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [GONE],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`"${GONE}"`);
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Empty stored playlist adds nothing", async () => {
+    const client = await setup();
+    scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []),
+      [EMPTY]: stored(EMPTY, "Empty", []),
+    });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [EMPTY],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      'Cannot add tracks: "m3u:Empty.m3u8" is an empty playlist. Choose another playlist, or add tracks to it first.',
+    );
+    expect(callsOf("core.library.lookup")).toEqual([]);
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Too many tracks in one addition", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    scriptLibrary({
+      [ALBUM]: Array.from({ length: 501 }, (_, i) =>
+        full(`file:///music/album/${String(i)}`),
+      ),
+    });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [ALBUM],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("at most 500 tracks");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Position beyond the end is rejected", async () => {
+    const client = await setup();
+    scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav", "b.wav"]),
+    });
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_440],
+      position: 3,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the playlist has 2 tracks");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Add to a playlist that does not exist", async () => {
+    const client = await setup();
+    scriptStore({});
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: GONE,
+      trackUris: [TONE_440],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("playlists_list");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Add to a playlist on a backend that cannot save", async () => {
+    const client = await setup();
+    scriptLookup({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    fake.respond("core.playlists.save", null);
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_440],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      `Mopidy cannot save playlist "${ROAD_TRIP}": the backend did not save it`,
+    );
+  });
+
+  it("Playlist save times out", async () => {
+    const client = await setup([], { callTimeoutMs: 1000 });
+    scriptLookup({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []) });
+    fake.respond(
+      "core.playlists.save",
+      () => new Promise<never>(() => undefined),
+    );
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    vi.useFakeTimers();
+    const pending = call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_440],
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("may still have been applied");
+  });
+
+  it("Both or neither track source is rejected: playlists_add_tracks with neither", async () => {
+    const client = await setup();
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+    });
+    expect(result.isError).toBe(true);
+    expect(fake.calls).toEqual([]);
+  });
+});
