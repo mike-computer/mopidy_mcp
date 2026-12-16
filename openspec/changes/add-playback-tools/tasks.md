@@ -48,7 +48,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   - "Resume that does not start playback": state answers `paused` with no track throughout, timers advanced by 3000 ms, the text contains `start playback` and `playback_stop`
   - "Play while Mopidy is offline"
   - "Play that times out is not retried": `hangOn("core.playback.play")`, `callTimeoutMs` elapsed with fake timers, exactly one `core.playback.play` in `calls`
-- [ ] 2.3 Add the `tlid` path of `playback_play` up to the done condition (D3 steps 1-4, error E2). Verify with tests for:
+- [x] 2.3 Add the `tlid` path of `playback_play` up to the done condition (D3 steps 1-4, error E2). Verify with tests for:
   - "Play a track by tlid": `calls` shows `core.tracklist.index` with `{ tlid: 6 }` and `core.playback.play` with `{ tlid: 6 }`
   - "Play the current track by tlid restarts it": `get_current_tl_track` answers tlid 6 before and after the command, and the result has no `isError`
   - "Invalid tlid is rejected before Mopidy is called": `calls` stays empty

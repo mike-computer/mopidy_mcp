@@ -1517,7 +1517,14 @@
     "description": "Start or resume playback of the tracklist. With tlid, play that tracklist track from its start (also if it is the current track). Without tlid, resume if paused, start the current or first track if stopped, and do nothing if already playing. Returns the playback status afterwards. Tracks must be in the tracklist first (tracklist_add returns their tlids). If a track cannot be played, Mopidy may skip ahead to a later one, so check track.tlid in the result. Streams can take several seconds to start. With consume on (tracklist_set_options), Mopidy removes the track that was playing from the tracklist when another starts.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "tlid": {
+          "description": "Tracklist ID (tlid) of the track to play from its start, as shown by tracklist_add, tracklist_list or playback_get_status. Omit to resume when paused, or to start the current track (or the first one) when stopped.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
       "$schema": "https://json-schema.org/draft/2020-12/schema"
     },
     "outputSchema": {

@@ -9,6 +9,7 @@ import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyTracklistError,
   MopidyPreconditionError,
+  notInTracklistError,
 } from "../mopidy/errors.js";
 import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
 import { playbackApi } from "../mopidy/playback.js";
@@ -162,20 +163,52 @@ async function playCurrent(client: MopidyClient): Promise<PlaybackStatus> {
   return status;
 }
 
+/** Plays the tracklist entry `tlid` from its start (D3). */
+async function playTlid(
+  client: MopidyClient,
+  tlid: number,
+): Promise<PlaybackStatus> {
+  const [index] = await client.call((mopidy) =>
+    Promise.all([
+      tracklistApi(mopidy).index(tlid),
+      playbackApi(mopidy).getCurrentTlTrack(),
+    ]),
+  );
+  // Mopidy would play the current track instead of an unknown tlid.
+  if (index === null) throw notInTracklistError("play", [tlid]);
+  await client.call((mopidy) => playbackApi(mopidy).play(tlid));
+  const { status, done } = await waitForStatus(
+    client,
+    (s) => s.state === "playing" && s.track?.tlid === tlid,
+  );
+  if (!done) throw playFailedError(tlid, status);
+  return status;
+}
+
 const play = defineTool({
   name: "playback_play",
   toolset: "playback",
   title: "Play or resume",
   description:
     "Start or resume playback of the tracklist. With tlid, play that tracklist track from its start (also if it is the current track). Without tlid, resume if paused, start the current or first track if stopped, and do nothing if already playing. Returns the playback status afterwards. Tracks must be in the tracklist first (tracklist_add returns their tlids). If a track cannot be played, Mopidy may skip ahead to a later one, so check track.tlid in the result. Streams can take several seconds to start. With consume on (tracklist_set_options), Mopidy removes the track that was playing from the tracklist when another starts.",
-  inputSchema: z.object({}),
+  inputSchema: z.object({
+    tlid: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        "Tracklist ID (tlid) of the track to play from its start, as shown by tracklist_add, tracklist_list or playback_get_status. Omit to resume when paused, or to start the current track (or the first one) when stopped.",
+      ),
+  }),
   outputSchema: playbackStatusOutput,
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: false,
   },
-  handler: (_input, { client }) => playCurrent(client),
+  handler: ({ tlid }, { client }) =>
+    tlid === undefined ? playCurrent(client) : playTlid(client, tlid),
 });
 
 export const playbackTools: readonly Tool[] = [getStatus, play];

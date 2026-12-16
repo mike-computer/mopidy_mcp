@@ -261,3 +261,136 @@ describe("playback_play without tlid", () => {
     expect(callsOf("core.playback.play")).toHaveLength(1);
   });
 });
+
+/**
+ * A mutable Mopidy playback state that the status reads answer from. `play`
+ * and the other commands change it in the tests that script them.
+ */
+interface Server {
+  state: PlaybackStateModel;
+  tlTrack: TlTrackModel | null;
+  positionMs: number;
+}
+
+function scriptServer(server: Server): void {
+  scriptStatus({
+    state: () => server.state,
+    tlTrack: () => server.tlTrack,
+    positionMs: () => server.positionMs,
+  });
+}
+
+/** Scripts core.tracklist.index to answer a position for `tlids`, null otherwise. */
+function scriptIndex(tlids: number[]): void {
+  fake.respond("core.tracklist.index", (params) => {
+    const index = tlids.indexOf((params as { tlid: number }).tlid);
+    return index === -1 ? null : index;
+  });
+}
+
+describe("playback_play with tlid", () => {
+  it("Play a track by tlid", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "stopped",
+      tlTrack: tone(2),
+      positionMs: 0,
+    };
+    scriptServer(server);
+    scriptIndex([2, 6]);
+    fake.respond("core.playback.play", () => {
+      Object.assign(server, { state: "playing", tlTrack: tone(6) });
+      return null;
+    });
+    const result = await call(client, "playback_play", { tlid: 6 });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.tracklist.index")).toEqual([
+      { method: "core.tracklist.index", params: { tlid: 6 } },
+    ]);
+    expect(callsOf("core.playback.play")).toEqual([
+      { method: "core.playback.play", params: { tlid: 6 } },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 6 },
+    });
+  });
+
+  it("Play the current track by tlid restarts it", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "playing",
+      tlTrack: tone(6),
+      positionMs: 12000,
+    };
+    scriptServer(server);
+    scriptIndex([2, 6]);
+    fake.respond("core.playback.play", () => {
+      server.positionMs = 213;
+      return null;
+    });
+    const result = await call(client, "playback_play", { tlid: 6 });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.play")).toEqual([
+      { method: "core.playback.play", params: { tlid: 6 } },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 6 },
+      positionMs: 213,
+    });
+  });
+
+  it("Invalid tlid is rejected before Mopidy is called", async () => {
+    const client = await setup();
+    const result = await call(client, "playback_play", { tlid: 0 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("tlid");
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Play an unknown tlid", async () => {
+    const client = await setup();
+    scriptStatus({ state: "playing", tlTrack: tone(6), positionMs: 500 });
+    scriptIndex([2, 6]);
+    const result = await call(client, "playback_play", { tlid: 999 });
+    expect(result.isError).toBe(true);
+    expect(callsOf("core.tracklist.index")).toEqual([
+      { method: "core.tracklist.index", params: { tlid: 999 } },
+    ]);
+    expect(result.text).toContain("no tracklist entry matches tlid 999");
+    expect(result.text).toContain("tracklist_list");
+    expect(callsOf("core.playback.play")).toEqual([]);
+  });
+
+  it("Play waits for a slow stream to start", async () => {
+    const client = await setup();
+    let played = false;
+    let readsAfterPlay = 0;
+    fake.respond("core.playback.play", () => {
+      played = true;
+      return null;
+    });
+    scriptIndex([2, 6]);
+    scriptStatus({
+      state: () => {
+        if (!played) return "stopped";
+        readsAfterPlay += 1;
+        return readsAfterPlay >= 3 ? "playing" : "stopped";
+      },
+      tlTrack: () => (readsAfterPlay >= 3 ? tone(6) : tone(2)),
+    });
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 6 },
+      500,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 6 },
+    });
+    expect(readsAfterPlay).toBe(3);
+  });
+});
