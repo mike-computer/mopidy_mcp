@@ -5,10 +5,14 @@ import {
 } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { createServer } from "../src/server.js";
+import { selectResources } from "../src/resources/registry.js";
+import { ResourceUpdates } from "../src/resources/updates.js";
+import { ALL_RESOURCES, createServer } from "../src/server.js";
 import { startHttp, type RunningHttp } from "../src/transports/http.js";
 import { connectClient } from "./helpers/connect.js";
 import { createFakeClient } from "./helpers/fake-client.js";
+import type { FakeMopidy } from "./helpers/fake-mopidy.js";
+import { collectUpdates } from "./helpers/resource-updates.js";
 
 const INITIALIZE = JSON.stringify({
   jsonrpc: "2.0",
@@ -57,6 +61,8 @@ function raw(
 describe("Streamable HTTP transport", () => {
   let running: RunningHttp | undefined;
   let stderr: string;
+  let resourceUpdates: ResourceUpdates | undefined;
+  let fake: FakeMopidy;
 
   beforeEach(() => {
     stderr = "";
@@ -69,6 +75,8 @@ describe("Streamable HTTP transport", () => {
   afterEach(async () => {
     await running?.close();
     running = undefined;
+    resourceUpdates?.close();
+    resourceUpdates = undefined;
     vi.restoreAllMocks();
   });
 
@@ -80,12 +88,43 @@ describe("Streamable HTTP transport", () => {
       ["--transport", "http", "--port", "1", ...argv],
       env,
     );
-    const { client } = createFakeClient();
+    const created = createFakeClient();
+    const { client } = created;
+    fake = created.fake;
     running = await startHttp(() => createServer({ client, config }), {
       ...config,
       port: 0,
     });
     return running;
+  }
+
+  /**
+   * An HTTP server with resource updates, wired as src/index.ts does. Mopidy
+   * is online before ResourceUpdates exists, so going online notifies nothing.
+   */
+  async function startWithUpdates(): Promise<RunningHttp> {
+    const config = loadConfig(["--transport", "http", "--port", "1"], {});
+    const created = createFakeClient();
+    const { client } = created;
+    fake = created.fake;
+    fake.goOnline();
+    resourceUpdates = new ResourceUpdates(
+      client,
+      selectResources(ALL_RESOURCES, config),
+    );
+    const deps = { client, config, resourceUpdates };
+    running = await startHttp(
+      (context) => createServer(deps, context),
+      { ...config, port: 0 },
+      resourceUpdates,
+    );
+    return running;
+  }
+
+  function httpTransport(port: number): StreamableHTTPClientTransport {
+    return new StreamableHTTPClientTransport(
+      new URL(`http://127.0.0.1:${String(port)}/mcp`),
+    );
   }
 
   it("Unknown path", async () => {
@@ -255,5 +294,80 @@ describe("Streamable HTTP transport", () => {
       }),
     );
     expect(overHttp.tools).toEqual((await inMemory.listTools()).tools);
+  });
+
+  it("Listening HTTP client receives updates", async () => {
+    const { port } = await startWithUpdates();
+    const client = new Client(
+      { name: "http-test", version: "0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(httpTransport(port));
+    const updates = collectUpdates(client);
+
+    const subscription = await client.listen({
+      resourceSubscriptions: ["mopidy://mixer"],
+    });
+    fake.emitEvent("volume_changed", { volume: 40 });
+    fake.emitEvent("seeked", { time_position: 1 });
+
+    expect(subscription.honoredFilter.resourceSubscriptions).toEqual([
+      "mopidy://mixer",
+    ]);
+    await vi.waitFor(() => {
+      expect(updates.length).toBeGreaterThan(0);
+    });
+    // The playback window closes at the same time; give a stray one time to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(updates.map((update) => update.uri)).toEqual(["mopidy://mixer"]);
+    await subscription.close();
+    await client.close();
+  });
+
+  it("Legacy HTTP client is not offered subscriptions", async () => {
+    const { port } = await startWithUpdates();
+    fake.respond("core.mixer.get_volume", 40);
+    fake.respond("core.mixer.get_mute", false);
+    const client = new Client({ name: "http-test", version: "0" });
+    await client.connect(httpTransport(port));
+
+    expect(client.getServerCapabilities()?.resources).toEqual({
+      listChanged: false,
+    });
+    const error: unknown = await client
+      .subscribeResource({ uri: "mopidy://mixer" })
+      .then(
+        () => undefined,
+        (rejection: unknown) => rejection,
+      );
+    expect(error).toMatchObject({ code: -32601 });
+    const { contents } = await client.readResource({ uri: "mopidy://mixer" });
+    expect(contents).toEqual([
+      {
+        uri: "mopidy://mixer",
+        mimeType: "application/json",
+        text: JSON.stringify({ volume: 40, mute: false }),
+      },
+    ]);
+    await client.close();
+  });
+
+  it("Same resource list on both transports", async () => {
+    const { port } = await start([]);
+    const httpClient = new Client({ name: "http-test", version: "0" });
+    await httpClient.connect(httpTransport(port));
+    const overHttp = await httpClient.listResources();
+    await httpClient.close();
+
+    const inMemory = await connectClient(
+      createServer({
+        client: createFakeClient().client,
+        config: loadConfig([], {}),
+      }),
+    );
+    expect(overHttp.resources).toEqual(
+      (await inMemory.listResources()).resources,
+    );
+    expect(overHttp.resources).toHaveLength(4);
   });
 });
