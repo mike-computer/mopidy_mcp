@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AlbumModel, ArtistModel, TrackModel } from "../mopidy/models.js";
+import { album, artist, track } from "../../test/helpers/models.js";
 import {
   albumOutput,
   artistOutput,
@@ -14,52 +14,6 @@ import {
   tlTrackOutput,
   trackOutput,
 } from "./format.js";
-
-function artist(fields: Partial<ArtistModel> = {}): ArtistModel {
-  return {
-    __model__: "Artist",
-    uri: null,
-    name: null,
-    sortname: null,
-    musicbrainz_id: null,
-    ...fields,
-  };
-}
-
-function album(fields: Partial<AlbumModel> = {}): AlbumModel {
-  return {
-    __model__: "Album",
-    uri: null,
-    name: null,
-    artists: [],
-    num_tracks: null,
-    num_discs: null,
-    date: null,
-    musicbrainz_id: null,
-    ...fields,
-  };
-}
-
-function track(fields: Partial<TrackModel> & { uri: string }): TrackModel {
-  return {
-    __model__: "Track",
-    name: null,
-    artists: [],
-    album: null,
-    composers: [],
-    performers: [],
-    genre: null,
-    track_no: null,
-    disc_no: null,
-    date: null,
-    length: null,
-    bitrate: null,
-    comment: null,
-    musicbrainz_id: null,
-    last_modified: null,
-    ...fields,
-  };
-}
 
 const tone = track({
   uri: "file:///music/tone-440.wav",

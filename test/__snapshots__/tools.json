@@ -76,5 +76,99 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "library_browse",
+    "title": "Browse the library",
+    "description": "Browse the Mopidy library like a file tree. Without uri, lists one root directory per backend (for example local files or YouTube). With a directory uri from a previous result, lists its entries. Each entry has a type: browse a directory further; pass a track, album, artist or playlist uri to library_lookup. Paginated: pass nextOffset as offset to get the next page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Directory URI from a previous library_browse result. Omit to list the root directory of each backend."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "URI of the entry."
+              },
+              "name": {
+                "description": "Display name.",
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Entry type: directory (browse it further), track, album, artist or playlist (pass to library_lookup)."
+              }
+            },
+            "required": [
+              "uri",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Entries of the directory, in Mopidy's order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

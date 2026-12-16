@@ -1,0 +1,60 @@
+// Builders for Mopidy 4 wire models (src/mopidy/models.ts) with every field
+// present, as Mopidy 4 sends them, defaulting to null or empty.
+import type {
+  AlbumModel,
+  ArtistModel,
+  RefModel,
+  TrackModel,
+} from "../../src/mopidy/models.js";
+
+export function artist(fields: Partial<ArtistModel> = {}): ArtistModel {
+  return {
+    __model__: "Artist",
+    uri: null,
+    name: null,
+    sortname: null,
+    musicbrainz_id: null,
+    ...fields,
+  };
+}
+
+export function album(fields: Partial<AlbumModel> = {}): AlbumModel {
+  return {
+    __model__: "Album",
+    uri: null,
+    name: null,
+    artists: [],
+    num_tracks: null,
+    num_discs: null,
+    date: null,
+    musicbrainz_id: null,
+    ...fields,
+  };
+}
+
+export function track(
+  fields: Partial<TrackModel> & { uri: string },
+): TrackModel {
+  return {
+    __model__: "Track",
+    name: null,
+    artists: [],
+    album: null,
+    composers: [],
+    performers: [],
+    genre: null,
+    track_no: null,
+    disc_no: null,
+    date: null,
+    length: null,
+    bitrate: null,
+    comment: null,
+    musicbrainz_id: null,
+    last_modified: null,
+    ...fields,
+  };
+}
+
+export function ref(uri: string, name: string, type: string): RefModel {
+  return { __model__: "Ref", uri, name, type };
+}

@@ -4,12 +4,13 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { Config } from "./config.js";
 import type { MopidyClient } from "./mopidy/client.js";
+import { libraryTools } from "./tools/library.js";
 import { registerTools, type Tool } from "./tools/registry.js";
 import { serverTools } from "./tools/server.js";
 import { VERSION } from "./version.js";
 
 /** Every tool the server knows about; filtered per configuration at registration. */
-export const ALL_TOOLS: readonly Tool[] = [...serverTools];
+export const ALL_TOOLS: readonly Tool[] = [...serverTools, ...libraryTools];
 
 export interface ServerDeps {
   client: MopidyClient;
