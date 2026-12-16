@@ -933,3 +933,113 @@ describe("fromTracklist", () => {
     expect(fake.calls).toEqual([]);
   });
 });
+
+describe("playlists_remove_tracks", () => {
+  const at = (name: string) => `file:///music/${name}`;
+
+  it("Remove tracks by position", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a", "b", "c", "d"]),
+    });
+    const result = await call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [
+        { position: 1, uri: at("b") },
+        { position: 3, uri: at("d") },
+      ],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toStrictEqual({
+      uri: ROAD_TRIP,
+      name: "Road trip",
+      removed: 2,
+      trackCount: 2,
+    });
+    expect(saves()[0]?.tracks.map((t) => t.uri)).toEqual([at("a"), at("c")]);
+  });
+
+  it("Duplicate positions are rejected", async () => {
+    const client = await setup();
+    const result = await call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [
+        { position: 1, uri: at("b") },
+        { position: 1, uri: at("b") },
+      ],
+    });
+    expect(result.isError).toBe(true);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Remove tracks from a playlist that does not exist", async () => {
+    const client = await setup();
+    scriptStore({});
+    const result = await call(client, "playlists_remove_tracks", {
+      uri: GONE,
+      tracks: [{ position: 0, uri: at("a") }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("playlists_list");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Stale position is rejected", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a", "b"]) });
+    const result = await call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [{ position: 1, uri: at("c") }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      `position 1 holds "${at("b")}", not "${at("c")}"`,
+    );
+    expect(result.text).toContain("playlists_get");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Position past the end is rejected", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a", "b"]) });
+    const result = await call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [{ position: 2, uri: at("c") }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the playlist has 2 tracks");
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Connection lost during a playlist save", async () => {
+    const client = await setup();
+    scriptStore({});
+    // Hang only the first save: the first lookup arms hangNext for the
+    // request after it.
+    let firstLookup = true;
+    fake.respond("core.playlists.lookup", () => {
+      if (firstLookup) fake.hangNext();
+      firstLookup = false;
+      return stored(ROAD_TRIP, "Road trip", ["a", "b", "c"]);
+    });
+    const pending = call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [{ position: 0, uri: at("a") }],
+    });
+    await vi.waitFor(() => {
+      expect(callsOf("core.playlists.save")).toHaveLength(1);
+    });
+    fake.goOffline();
+    const lost = await pending;
+    expect(lost.isError).toBe(true);
+    expect(lost.text).toContain("outcome is unknown");
+    expect(lost.text).toMatch(/check the current state/i);
+    fake.goOnline();
+    const retried = await call(client, "playlists_remove_tracks", {
+      uri: ROAD_TRIP,
+      tracks: [{ position: 0, uri: at("a") }],
+    });
+    expect(retried.isError).toBeUndefined();
+    expect(callsOf("core.playlists.save")).toHaveLength(2);
+  });
+});

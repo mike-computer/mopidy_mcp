@@ -1911,5 +1911,92 @@
       "destructiveHint": false,
       "idempotentHint": false
     }
+  },
+  {
+    "name": "playlists_remove_tracks",
+    "title": "Remove tracks from a stored playlist",
+    "description": "Remove tracks from a stored playlist by their 0-based positions from playlists_get. Each entry also names the track URI expected at that position; if any does not match (the playlist changed), nothing is removed. Other tracks keep their order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "tracks": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position of the track in the playlist."
+              },
+              "uri": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+                "description": "URI of the track expected at that position."
+              }
+            },
+            "required": [
+              "position",
+              "uri"
+            ]
+          },
+          "description": "Tracks to remove, each as its 0-based position and the track URI at that position, both from playlists_get. Each position may appear only once."
+        }
+      },
+      "required": [
+        "uri",
+        "tracks"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks removed."
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the playlist after the change."
+        }
+      },
+      "required": [
+        "uri",
+        "removed",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    }
   }
 ]

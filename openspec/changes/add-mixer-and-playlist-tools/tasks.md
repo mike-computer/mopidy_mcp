@@ -114,7 +114,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "Save an empty tracklist" (the text is exactly `Cannot save the tracklist as a playlist: the tracklist is empty. Add tracks with tracklist_add first.`, from `emptyTracklistError`; no `core.playlists.create`)
   - "Tracklist too long to save" (contains `500` and `501`; no `core.playlists.save`)
   - "Both or neither track source is rejected" (the `playlists_create` half; `fake.calls` stays empty)
-- [ ] 5.3 Add `playlists_remove_tracks` (D11) inside the write queue. Verify with tests for playlists:
+- [x] 5.3 Add `playlists_remove_tracks` (D11) inside the write queue. Verify with tests for playlists:
   - "Remove tracks by position"
   - "Duplicate positions are rejected" (nothing sent)
   - "Remove tracks from a playlist that does not exist"

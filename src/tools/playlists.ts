@@ -507,4 +507,88 @@ const create = defineTool({
   },
 });
 
-export const playlistsTools: readonly Tool[] = [list, get, create, addTracks];
+const removeTracks = defineTool({
+  name: "playlists_remove_tracks",
+  toolset: "playlists",
+  title: "Remove tracks from a stored playlist",
+  description:
+    "Remove tracks from a stored playlist by their 0-based positions from playlists_get. Each entry also names the track URI expected at that position; if any does not match (the playlist changed), nothing is removed. Other tracks keep their order.",
+  inputSchema: z.object({
+    uri: playlistUriInput(),
+    tracks: z
+      .array(
+        z.object({
+          position: z
+            .number()
+            .int()
+            .min(0)
+            .describe("0-based position of the track in the playlist."),
+          uri: uriField("URI of the track expected at that position."),
+        }),
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (tracks) =>
+          new Set(tracks.map((track) => track.position)).size === tracks.length,
+        "Each position may appear only once.",
+      )
+      .describe(
+        "Tracks to remove, each as its 0-based position and the track URI at that position, both from playlists_get. Each position may appear only once.",
+      ),
+  }),
+  outputSchema: z.object({
+    uri: z.string().describe("Playlist URI."),
+    name: playlistNameOutput,
+    removed: z.number().int().min(0).describe("Number of tracks removed."),
+    trackCount: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Number of tracks in the playlist after the change."),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+  },
+  handler: ({ uri, tracks }, { client }) =>
+    exclusive(client, async () => {
+      const playlist = await lookupPlaylist(client, uri);
+      const count = playlist.tracks.length;
+      for (const { position, uri: expected } of tracks) {
+        const actual = playlist.tracks[position]?.uri;
+        const reason =
+          actual === undefined
+            ? `position ${String(position)} is past the end; the playlist has ${String(count)} tracks`
+            : actual === expected
+              ? undefined
+              : `position ${String(position)} holds ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}; the playlist may have changed since it was read`;
+        if (reason !== undefined)
+          throw new MopidyPreconditionError(
+            `remove tracks from ${JSON.stringify(uri)}`,
+            reason,
+            "Call playlists_get again and retry with the current positions.",
+          );
+      }
+      const removed = new Set(tracks.map((track) => track.position));
+      const saved = await savePlaylist(client, {
+        ...playlist,
+        tracks: playlist.tracks.filter((_, index) => !removed.has(index)),
+      });
+      return {
+        uri: saved.uri,
+        ...nameOf(saved),
+        removed: removed.size,
+        trackCount: saved.tracks.length,
+      };
+    }),
+});
+
+export const playlistsTools: readonly Tool[] = [
+  list,
+  get,
+  create,
+  addTracks,
+  removeTracks,
+];

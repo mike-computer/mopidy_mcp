@@ -99,26 +99,27 @@ Flags take precedence over environment variables.
 
 ## Tools
 
-| Tool                    | Toolset     | Read-only | Description                                                                                          |
-| ----------------------- | ----------- | --------- | ---------------------------------------------------------------------------------------------------- |
-| `server_get_status`     | `server`    | yes       | Connection state, Mopidy version, and URI schemes of enabled backends.                               |
-| `library_browse`        | `library`   | yes       | List backend root directories, or the entries of a directory URI.                                    |
-| `library_search`        | `library`   | yes       | Search tracks, albums and artists by free text or field filters.                                     |
-| `library_lookup`        | `library`   | yes       | Resolve track, album, playlist or channel URIs to their tracks.                                      |
-| `library_get_images`    | `library`   | yes       | Cover image URLs and sizes for URIs.                                                                 |
-| `tracklist_list`        | `tracklist` | yes       | One page of the play queue with positions, tlids, the current entry, options and version.            |
-| `tracklist_add`         | `tracklist` | no        | Add tracks by URI, including albums and stored playlists, at the end or at a position.               |
-| `tracklist_remove`      | `tracklist` | no        | Remove entries by tlid, or every entry of the given track URIs.                                      |
-| `tracklist_clear`       | `tracklist` | no        | Remove every entry; this also stops playback.                                                        |
-| `tracklist_move`        | `tracklist` | no        | Move one entry or a block of entries to a new position.                                              |
-| `tracklist_shuffle`     | `tracklist` | no        | Shuffle the whole tracklist or a range of it once.                                                   |
-| `tracklist_set_options` | `tracklist` | no        | Set the random, repeat, single and consume options.                                                  |
-| `mixer_get_state`       | `mixer`     | yes       | Volume (0-100) and mute state; null when Mopidy cannot report them.                                  |
-| `mixer_set_state`       | `mixer`     | no        | Set an absolute or relative volume and/or mute; returns the state read back.                         |
-| `playlists_list`        | `playlists` | yes       | Stored playlists of every backend, paginated, and the URI schemes that store playlists.              |
-| `playlists_get`         | `playlists` | yes       | Name and tracks of a stored playlist, paginated, each with its position.                             |
-| `playlists_create`      | `playlists` | no        | Create a stored playlist, optionally with tracks from URIs or the tracklist; refuses existing names. |
-| `playlists_add_tracks`  | `playlists` | no        | Add tracks from URIs or the tracklist to a stored playlist, keeping its existing tracks.             |
+| Tool                      | Toolset     | Read-only | Description                                                                                          |
+| ------------------------- | ----------- | --------- | ---------------------------------------------------------------------------------------------------- |
+| `server_get_status`       | `server`    | yes       | Connection state, Mopidy version, and URI schemes of enabled backends.                               |
+| `library_browse`          | `library`   | yes       | List backend root directories, or the entries of a directory URI.                                    |
+| `library_search`          | `library`   | yes       | Search tracks, albums and artists by free text or field filters.                                     |
+| `library_lookup`          | `library`   | yes       | Resolve track, album, playlist or channel URIs to their tracks.                                      |
+| `library_get_images`      | `library`   | yes       | Cover image URLs and sizes for URIs.                                                                 |
+| `tracklist_list`          | `tracklist` | yes       | One page of the play queue with positions, tlids, the current entry, options and version.            |
+| `tracklist_add`           | `tracklist` | no        | Add tracks by URI, including albums and stored playlists, at the end or at a position.               |
+| `tracklist_remove`        | `tracklist` | no        | Remove entries by tlid, or every entry of the given track URIs.                                      |
+| `tracklist_clear`         | `tracklist` | no        | Remove every entry; this also stops playback.                                                        |
+| `tracklist_move`          | `tracklist` | no        | Move one entry or a block of entries to a new position.                                              |
+| `tracklist_shuffle`       | `tracklist` | no        | Shuffle the whole tracklist or a range of it once.                                                   |
+| `tracklist_set_options`   | `tracklist` | no        | Set the random, repeat, single and consume options.                                                  |
+| `mixer_get_state`         | `mixer`     | yes       | Volume (0-100) and mute state; null when Mopidy cannot report them.                                  |
+| `mixer_set_state`         | `mixer`     | no        | Set an absolute or relative volume and/or mute; returns the state read back.                         |
+| `playlists_list`          | `playlists` | yes       | Stored playlists of every backend, paginated, and the URI schemes that store playlists.              |
+| `playlists_get`           | `playlists` | yes       | Name and tracks of a stored playlist, paginated, each with its position.                             |
+| `playlists_create`        | `playlists` | no        | Create a stored playlist, optionally with tracks from URIs or the tracklist; refuses existing names. |
+| `playlists_add_tracks`    | `playlists` | no        | Add tracks from URIs or the tracklist to a stored playlist, keeping its existing tracks.             |
+| `playlists_remove_tracks` | `playlists` | no        | Remove tracks by position, each checked against the expected track URI.                              |
 
 ## Development
 
