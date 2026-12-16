@@ -619,3 +619,171 @@ describe("playback_stop", () => {
     });
   });
 });
+
+/**
+ * Scripts a skip: the status reads answer from `before` until the `command`
+ * (`next` or `previous`) and from `after` once it is sent, and Mopidy reports
+ * `expectedTlid` as the next or previous track.
+ */
+function scriptSkip(
+  command: "next" | "previous",
+  before: Server,
+  expectedTlid: number | null,
+  after?: Server,
+): void {
+  const server = { ...before };
+  scriptServer(server);
+  fake.respond(
+    command === "next"
+      ? "core.tracklist.get_next_tlid"
+      : "core.tracklist.get_previous_tlid",
+    expectedTlid,
+  );
+  fake.respond(`core.playback.${command}`, () => {
+    if (after !== undefined) Object.assign(server, after);
+    return null;
+  });
+}
+
+describe("playback_next and playback_previous", () => {
+  it("Next track", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(10), positionMs: 9000 },
+      11,
+      { state: "playing", tlTrack: tone(11), positionMs: 30 },
+    );
+    const result = await call(client, "playback_next");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.next")).toEqual([
+      { method: "core.playback.next", params: undefined },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 11 },
+    });
+  });
+
+  it("keeps the paused state when skipping while paused", async () => {
+    const client = await setup();
+    let reads = 0;
+    const server: Server = {
+      state: "paused",
+      tlTrack: tone(10),
+      positionMs: 9000,
+    };
+    scriptStatus({
+      // Mopidy reports the new track a moment before it is paused again.
+      state: () => {
+        reads += 1;
+        return reads === 2 ? "playing" : server.state;
+      },
+      tlTrack: () => server.tlTrack,
+      positionMs: () => server.positionMs,
+    });
+    fake.respond("core.tracklist.get_next_tlid", 11);
+    fake.respond("core.playback.next", () => {
+      Object.assign(server, { tlTrack: tone(11), positionMs: 0 });
+      return null;
+    });
+    const result = await callAdvancing(client, "playback_next", {}, 250);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      state: "paused",
+      track: { tlid: 11 },
+    });
+    expect(reads).toBe(3);
+  });
+
+  it("Next at the end of the tracklist with repeat off", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(11), positionMs: 9000 },
+      null,
+    );
+    const result = await call(client, "playback_next");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot skip to the next track: there is no next track, because the current track is the last one to play and repeat is off. Turn on repeat with tracklist_set_options, play a specific track with playback_play and its tlid, or stop with playback_stop.",
+    );
+    expect(callsOf("core.playback.next")).toEqual([]);
+  });
+
+  it("Next at the end of the tracklist with repeat on", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(11), positionMs: 9000 },
+      7,
+      { state: "playing", tlTrack: tone(7), positionMs: 10 },
+    );
+    const result = await call(client, "playback_next");
+    expect(callsOf("core.playback.next")).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({ track: { tlid: 7 } });
+  });
+
+  it("Next with no current track", async () => {
+    const client = await setup();
+    scriptSkip("next", { state: "stopped", tlTrack: null, positionMs: 0 }, 7);
+    const result = await call(client, "playback_next");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot skip to the next track: no track is playing, paused or selected. Start playback with playback_play first.",
+    );
+    expect(callsOf("core.playback.next")).toEqual([]);
+  });
+
+  it("Previous at the start of the tracklist with repeat off", async () => {
+    const client = await setup();
+    scriptSkip(
+      "previous",
+      { state: "playing", tlTrack: tone(7), positionMs: 9000 },
+      null,
+    );
+    const result = await call(client, "playback_previous");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot go back to the previous track: there is no previous track, because the current track is the first one and repeat, random and consume are off. Use playback_seek with positionMs 0 to restart the current track, or playback_play with a tlid.",
+    );
+    expect(callsOf("core.playback.previous")).toEqual([]);
+  });
+
+  it("Previous restarts the current track when Mopidy reports it as previous", async () => {
+    const client = await setup();
+    scriptSkip(
+      "previous",
+      { state: "playing", tlTrack: tone(11), positionMs: 1368 },
+      11,
+      { state: "playing", tlTrack: tone(11), positionMs: 325 },
+    );
+    const result = await call(client, "playback_previous");
+    expect(callsOf("core.playback.previous")).toEqual([
+      { method: "core.playback.previous", params: undefined },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      track: { tlid: 11 },
+      positionMs: 325,
+    });
+  });
+
+  it("Next when the connection drops mid-call", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(10), positionMs: 9000 },
+      11,
+    );
+    fake.hangOn("core.playback.next");
+    const pending = call(client, "playback_next");
+    await vi.waitFor(() => {
+      expect(fake.pendingCount).toBe(1);
+    });
+    fake.goOffline();
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("outcome is unknown");
+    expect(callsOf("core.playback.next")).toHaveLength(1);
+  });
+});

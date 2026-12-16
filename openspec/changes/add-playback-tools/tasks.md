@@ -68,7 +68,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 
 ## 3. Skip, seek, history and tool list
 
-- [ ] 3.1 Add `playback_next` and `playback_previous` up to the done condition (D6 steps 1-4, errors E5-E7), with the consume caveat in the next description (D6 draft). Verify with tests for:
+- [x] 3.1 Add `playback_next` and `playback_previous` up to the done condition (D6 steps 1-4, errors E5-E7), with the consume caveat in the next description (D6 draft). Verify with tests for:
   - "Next track"
   - "Next at the end of the tracklist with repeat off": no `core.playback.next` in `calls`
   - "Next at the end of the tracklist with repeat on"

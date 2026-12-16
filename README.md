@@ -117,6 +117,8 @@ Flags take precedence over environment variables.
 | `playback_play`         | `playback`  | no        | Play a track by tlid, or resume or start the tracklist; waits for playback to start.      |
 | `playback_pause`        | `playback`  | no        | Pause playback, keeping the position.                                                     |
 | `playback_stop`         | `playback`  | no        | Stop playback; with consume on, Mopidy removes the stopped track.                         |
+| `playback_next`         | `playback`  | no        | Skip to the next track, keeping the state; fails at the end instead of stopping.          |
+| `playback_previous`     | `playback`  | no        | Go back to the previous track, keeping the state; fails at the start.                     |
 
 ## Development
 

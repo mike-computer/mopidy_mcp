@@ -130,6 +130,20 @@ const READ_ONLY = {
   idempotentHint: true,
 };
 
+/** Hints of pause, stop and seek: repeating gives the same state (D9). */
+const IDEMPOTENT_CONTROL = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+};
+
+/** Hints of play, next and previous: repeating changes the track again (D9). */
+const REPEATABLE_CONTROL = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+};
+
 const getStatus = defineTool({
   name: "playback_get_status",
   toolset: "playback",
@@ -212,21 +226,10 @@ const play = defineTool({
       ),
   }),
   outputSchema: playbackStatusOutput,
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-  },
+  annotations: REPEATABLE_CONTROL,
   handler: ({ tlid }, { client }) =>
     tlid === undefined ? playCurrent(client) : playTlid(client, tlid),
 });
-
-/** Hints of pause, stop and seek: repeating gives the same state (D9). */
-const IDEMPOTENT_CONTROL = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: true,
-};
 
 const pause = defineTool({
   name: "playback_pause",
@@ -276,4 +279,102 @@ const stop = defineTool({
   },
 });
 
-export const playbackTools: readonly Tool[] = [getStatus, play, pause, stop];
+/** What differs between next and previous (D6, E5-E7). */
+interface SkipDirection {
+  operation: string;
+  /** E6 / E7: Mopidy reports no next (previous) track. */
+  noTargetReason: string;
+  noTargetNextStep: string;
+}
+
+const NEXT: SkipDirection = {
+  operation: "skip to the next track",
+  noTargetReason:
+    "there is no next track, because the current track is the last one to play and repeat is off",
+  noTargetNextStep:
+    "Turn on repeat with tracklist_set_options, play a specific track with playback_play and its tlid, or stop with playback_stop.",
+};
+
+const PREVIOUS: SkipDirection = {
+  operation: "go back to the previous track",
+  noTargetReason:
+    "there is no previous track, because the current track is the first one and repeat, random and consume are off",
+  noTargetNextStep:
+    "Use playback_seek with positionMs 0 to restart the current track, or playback_play with a tlid.",
+};
+
+/**
+ * Changes to the next or previous track, keeping the state (D6). Refuses to
+ * run off either end of the tracklist, where Mopidy would stop and clear the
+ * current track.
+ */
+async function skip(
+  client: MopidyClient,
+  direction: SkipDirection,
+): Promise<PlaybackStatus> {
+  const isNext = direction === NEXT;
+  const [beforeState, current, expectedTlid] = await client.call((mopidy) => {
+    const tracklist = tracklistApi(mopidy);
+    const playback = playbackApi(mopidy);
+    return Promise.all([
+      playback.getState(),
+      playback.getCurrentTlTrack(),
+      isNext ? tracklist.getNextTlid() : tracklist.getPreviousTlid(),
+    ]);
+  });
+  // Mopidy would do nothing, though get_next_tlid reports the first track.
+  if (current === null)
+    throw new MopidyPreconditionError(
+      direction.operation,
+      "no track is playing, paused or selected",
+      "Start playback with playback_play first.",
+    );
+  if (expectedTlid === null)
+    throw new MopidyPreconditionError(
+      direction.operation,
+      direction.noTargetReason,
+      direction.noTargetNextStep,
+    );
+  await client.call((mopidy) => {
+    const playback = playbackApi(mopidy);
+    return isNext ? playback.next() : playback.previous();
+  });
+  const { status } = await waitForStatus(
+    client,
+    (s) => s.track?.tlid === expectedTlid && s.state === beforeState,
+  );
+  return status;
+}
+
+const next = defineTool({
+  name: "playback_next",
+  toolset: "playback",
+  title: "Next track",
+  description:
+    "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off, and when the next track cannot be played. With consume on, Mopidy removes the track you skip from the tracklist if it was playing.",
+  inputSchema: z.object({}),
+  outputSchema: playbackStatusOutput,
+  annotations: REPEATABLE_CONTROL,
+  handler: (_input, { client }) => skip(client, NEXT),
+});
+
+const previous = defineTool({
+  name: "playback_previous",
+  toolset: "playback",
+  title: "Previous track",
+  description:
+    "Go back to the previous track in the tracklist, keeping the playing, paused or stopped state. With repeat, random or consume on, Mopidy restarts the current track instead. Fails at the first track when those options are off (use playback_seek with positionMs 0 to restart the track), and when the previous track cannot be played.",
+  inputSchema: z.object({}),
+  outputSchema: playbackStatusOutput,
+  annotations: REPEATABLE_CONTROL,
+  handler: (_input, { client }) => skip(client, PREVIOUS),
+});
+
+export const playbackTools: readonly Tool[] = [
+  getStatus,
+  play,
+  pause,
+  stop,
+  next,
+  previous,
+];
