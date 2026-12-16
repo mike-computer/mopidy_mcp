@@ -22,11 +22,11 @@ The `playback` toolset SHALL contain:
 - **THEN** the eight playback tools carry exactly the `readOnlyHint`, `destructiveHint` and `idempotentHint` values this requirement lists
 
 ### Requirement: Consume mode is stated in the tool descriptions
-The descriptions of `playback_play`, `playback_stop` and `playback_next` SHALL state that, with the tracklist option consume on, Mopidy removes the track that was playing (for `playback_stop` and `playback_next`, playing or paused) from the tracklist.
+The descriptions of `playback_play` and `playback_next` SHALL state that, with the tracklist option consume on, Mopidy removes the track that was playing (for `playback_next`, playing or paused) from the tracklist. The description of `playback_stop` SHALL state that, with consume on, Mopidy may remove the stopped track from the tracklist, and SHALL NOT promise that it does.
 
 #### Scenario: Play, stop and next descriptions warn about consume mode
 - **WHEN** a client lists tools with default configuration
-- **THEN** the descriptions of `playback_play`, `playback_stop` and `playback_next` each contain `consume`, and the description of `playback_previous` does not say that it removes a track
+- **THEN** the descriptions of `playback_play`, `playback_stop` and `playback_next` each contain `consume`, the description of `playback_stop` says Mopidy may remove the stopped track, and the description of `playback_previous` does not say that it removes a track
 
 ### Requirement: Playback status shape
 `playback_get_status` SHALL take no input. It SHALL return `state` (`playing`, `paused` or `stopped`), `positionMs`, `track` when a track is playing, paused or selected, and `streamTitle` when Mopidy reports one. `track` is the current tracklist track, rendered compactly with its `tlid`. The other playback tools SHALL return this same status object on success, read after their action.
@@ -180,7 +180,7 @@ When the play, next or previous command times out, the error SHALL say that the 
 - **THEN** the result has `isError: true`, says the track could not be paused, and suggests `playback_stop`
 
 ### Requirement: Stop
-`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy removes the stopped track from the tracklist, and the status then has no `track`.
+`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy may or may not remove the stopped track from the tracklist; either outcome is a success, and the result has `track` exactly when the stopped track is still current.
 
 #### Scenario: Stop keeps the current track selected
 - **GIVEN** Mopidy is playing tlid 6 with consume off
@@ -191,6 +191,11 @@ When the play, next or previous command times out, the error SHALL say that the 
 - **GIVEN** Mopidy is playing tlid 24 with consume on, and after the stop command reports `stopped` with no current track
 - **WHEN** `playback_stop` is called
 - **THEN** Mopidy is asked to stop, and the result is exactly `{ state: "stopped", positionMs: 0 }`, without `isError`
+
+#### Scenario: Stop in consume mode when Mopidy keeps the stopped track
+- **GIVEN** Mopidy is playing tlid 25 with consume on, and after the stop command reports `stopped` with tlid 25 still current
+- **WHEN** `playback_stop` is called
+- **THEN** Mopidy is asked to stop once, and the result has `state: "stopped"`, `positionMs: 0` and the track with tlid 25, without `isError`
 
 ### Requirement: Skip to the next or previous track
 `playback_next` and `playback_previous` SHALL take no input and SHALL keep the playing, paused or stopped state. Each SHALL fail with `isError: true`, without sending its command, when no track is current or when Mopidy reports no next (or previous) track. After the command, each SHALL re-read the status for at most 3 seconds until the reported next (or previous) track is current in the state from before the command, and return it.

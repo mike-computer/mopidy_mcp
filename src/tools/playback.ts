@@ -344,7 +344,7 @@ const stop = defineTool({
   toolset: "playback",
   title: "Stop",
   description:
-    "Stop playback. With consume off, the current track stays selected, so playback_play starts it again from the beginning. With consume on (tracklist_set_options), Mopidy removes the stopped track from the tracklist.",
+    "Stop playback. With consume off, the current track stays selected, so playback_play starts it again from the beginning. With consume on (tracklist_set_options), Mopidy may remove the stopped track from the tracklist, and does not always: check track in the result, which is present only while the stopped track is still current.",
   inputSchema: z.object({}),
   outputSchema: playbackStatusOutput,
   annotations: IDEMPOTENT_CONTROL,

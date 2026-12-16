@@ -78,7 +78,7 @@ D-G Smoke tasks never run `docker compose up --build` when Mopidy is already run
 
 | Item | Scope | Status |
 |---|---|---|
-| Integration suite | `test/integration/` against the dev Mopidy using only `file:///music`; nightly CI green | todo |
+| Integration suite | `test/integration/` against the dev Mopidy using only `file:///music`; nightly CI green | merged (#21) |
 
 ## Wave 4: release 0.1.0
 
