@@ -787,3 +787,69 @@ describe("playback_next and playback_previous", () => {
     expect(callsOf("core.playback.next")).toHaveLength(1);
   });
 });
+
+describe("playback_next and playback_previous after the wait", () => {
+  it("Next skips an unplayable track", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(10), positionMs: 9000 },
+      11,
+      { state: "playing", tlTrack: tone(12), positionMs: 40 },
+    );
+    const result = await callAdvancing(client, "playback_next", {}, 3000);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 12 },
+    });
+  });
+
+  it("Next onto an unplayable last track", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "playing", tlTrack: tone(26), positionMs: 9000 },
+      25,
+      { state: "stopped", tlTrack: null, positionMs: 0 },
+    );
+    const result = await callAdvancing(client, "playback_next", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot skip to the next track: Mopidy could not play tlid 25 and is now stopped with no current track; the track is probably unplayable on its backend. Call tracklist_list to see the remaining tracks, then playback_play with the tlid of the one to play.",
+    );
+    expect(callsOf("core.playback.next")).toHaveLength(1);
+  });
+
+  it("Previous onto an unplayable first track", async () => {
+    const client = await setup();
+    scriptSkip(
+      "previous",
+      { state: "paused", tlTrack: tone(31), positionMs: 9000 },
+      30,
+      { state: "stopped", tlTrack: null, positionMs: 0 },
+    );
+    const result = await callAdvancing(client, "playback_previous", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("Cannot go back to the previous track");
+    expect(result.text).toContain("tlid 30");
+    expect(result.text).toContain("tracklist_list");
+    expect(result.text).toContain("playback_play");
+    expect(callsOf("core.playback.previous")).toHaveLength(1);
+  });
+
+  it("fails a skip that ends in another state with a track", async () => {
+    const client = await setup();
+    scriptSkip(
+      "next",
+      { state: "paused", tlTrack: tone(10), positionMs: 9000 },
+      11,
+      { state: "stopped", tlTrack: tone(12), positionMs: 0 },
+    );
+    const result = await callAdvancing(client, "playback_next", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "could not play tlid 11 and is now stopped with tlid 12 selected",
+    );
+  });
+});

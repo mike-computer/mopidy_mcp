@@ -124,6 +124,19 @@ function playFailedError(
   );
 }
 
+/** E10: Mopidy could not play the track a skip changed to (D6, D11). */
+function skipFailedError(
+  operation: string,
+  expectedTlid: number,
+  status: PlaybackStatus,
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    `Mopidy could not play tlid ${String(expectedTlid)} and is now ${describeStatus(status)}; the track is probably unplayable on its backend`,
+    "Call tracklist_list to see the remaining tracks, then playback_play with the tlid of the one to play.",
+  );
+}
+
 const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -339,10 +352,15 @@ async function skip(
     const playback = playbackApi(mopidy);
     return isNext ? playback.next() : playback.previous();
   });
-  const { status } = await waitForStatus(
+  const { status, done } = await waitForStatus(
     client,
     (s) => s.track?.tlid === expectedTlid && s.state === beforeState,
   );
+  // With nothing playable after (before) an unplayable track, Mopidy stops
+  // and clears the current track (design.md P18).
+  if (!done && (status.track === undefined || status.state !== beforeState))
+    throw skipFailedError(direction.operation, expectedTlid, status);
+  // Otherwise Mopidy skipped an unplayable track and moved on to a later one.
   return status;
 }
 
