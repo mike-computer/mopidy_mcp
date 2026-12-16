@@ -2,7 +2,10 @@
 // Mopidy tracklist (the play queue, shared with every other Mopidy client) and
 // set its playback options (design.md D1-D11).
 import { z } from "zod";
-import { MopidyUnknownUriError } from "../mopidy/errors.js";
+import {
+  MopidyUnknownUriError,
+  tracklistChangedError,
+} from "../mopidy/errors.js";
 import { playbackApi } from "../mopidy/playback.js";
 import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
@@ -31,6 +34,49 @@ const versionOutput = z
   .describe(
     "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning.",
   );
+
+const warningOutput = z
+  .string()
+  .optional()
+  .describe(
+    "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+  );
+
+const expectedVersionInput = z
+  .number()
+  .int()
+  .min(0)
+  .optional()
+  .describe(
+    "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+  );
+
+/**
+ * The best-effort guard against stale positions (design.md D8): fails before
+ * the change when the tracklist version is no longer the one the caller read.
+ */
+function checkExpectedVersion(
+  operation: string,
+  expected: number | undefined,
+  actual: number,
+): void {
+  if (expected !== undefined && expected !== actual)
+    throw tracklistChangedError(operation, expected, actual);
+}
+
+/**
+ * Mopidy adds exactly 1 to the version per applied change (design.md R13), so
+ * any other step means another change happened during this call (D11).
+ */
+function concurrentChangeWarning(
+  before: number,
+  after: number,
+): { warning: string } | Record<string, never> {
+  if (after === before + 1) return {};
+  return {
+    warning: `The tracklist version went from ${String(before)} to ${String(after)}, not ${String(before + 1)}: another client (or consume mode) also changed the tracklist during this call. Call tracklist_list before you use positions again.`,
+  };
+}
 
 const optionsOutput = z
   .object({
@@ -138,6 +184,7 @@ const add = defineTool({
       .describe(
         "Position to insert the first track at (0 = top of the tracklist). A position past the end appends. Omit to append.",
       ),
+    expectedVersion: expectedVersionInput,
   }),
   outputSchema: z.object({
     added: z
@@ -171,15 +218,19 @@ const add = defineTool({
       .describe(
         "Given stored playlists that had no tracks, so added nothing. Usually empty.",
       ),
+    warning: warningOutput,
   }),
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: false,
   },
-  handler: async ({ uris, position }, { client }) => {
+  handler: async ({ uris, position, expectedVersion }, { client }) => {
     const expanded = await expandPlaylistUris(client, uris);
-    await client.call((mopidy) => tracklistApi(mopidy).getVersion());
+    const before = await client.call((mopidy) =>
+      tracklistApi(mopidy).getVersion(),
+    );
+    checkExpectedVersion("add to the tracklist", expectedVersion, before);
     const added = await client.call((mopidy) =>
       tracklistApi(mopidy).add(expanded.uris, position),
     );
@@ -204,6 +255,7 @@ const add = defineTool({
       length,
       version,
       emptyPlaylists: expanded.emptyPlaylists,
+      ...concurrentChangeWarning(before, version),
     };
   },
 });

@@ -68,7 +68,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "Add a missing file as a placeholder entry" (use `toStrictEqual`)
   - "Add description warns about entries without a duration"
   - "Add while Mopidy is offline" (assert `calls` is empty)
-- [ ] 2.3 The version guard and the version window (D8, D11): `checkExpectedVersion`, `concurrentChangeWarning`, `versionOutput` and `warningOutput` in `src/tools/tracklist.ts`, applied to `tracklist_add`. Verify with tests for:
+- [x] 2.3 The version guard and the version window (D8, D11): `checkExpectedVersion`, `concurrentChangeWarning`, `versionOutput` and `warningOutput` in `src/tools/tracklist.ts`, applied to `tracklist_add`. Verify with tests for:
   - "Matching expected version lets an add through"
   - "Stale expected version stops an add" (assert no `core.tracklist.add` in `calls`)
   - "Concurrent change during an add is reported" (`get_version` answers 7, then 9)

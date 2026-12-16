@@ -884,6 +884,12 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "expectedVersion": {
+          "description": "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -986,6 +992,10 @@
             "type": "string"
           },
           "description": "Given stored playlists that had no tracks, so added nothing. Usually empty."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
         }
       },
       "required": [

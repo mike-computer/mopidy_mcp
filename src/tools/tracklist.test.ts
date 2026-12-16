@@ -388,3 +388,60 @@ describe("tracklist_add", () => {
     expect(fake.calls).toEqual([]);
   });
 });
+
+describe("tracklist_add version guard and warning", () => {
+  it("Matching expected version lets an add through", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { versions: [7, 8] });
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_659],
+      position: 0,
+      expectedVersion: 7,
+    });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.tracklist.add")).toEqual([
+      {
+        method: "core.tracklist.add",
+        params: { uris: [TONE_659], at_position: 0 },
+      },
+    ]);
+  });
+
+  it("Stale expected version stops an add", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { versions: [8] });
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_659],
+      position: 0,
+      expectedVersion: 7,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("version 7");
+    expect(result.text).toContain("version 8");
+    expect(result.text).toContain("tracklist_list");
+    expect(methods()).not.toContain("core.tracklist.add");
+  });
+
+  it("Concurrent change during an add is reported", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { versions: [7, 9] });
+    const result = await call(client, "tracklist_add", { uris: [TONE_659] });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ version: 9 });
+    const warning = result.structuredContent?.warning as string;
+    expect(warning).toContain("7");
+    expect(warning).toContain("9");
+    expect(warning).toContain("tracklist_list");
+    expect(warning).toBe(
+      "The tracklist version went from 7 to 9, not 8: another client (or consume mode) also changed the tracklist during this call. Call tracklist_list before you use positions again.",
+    );
+  });
+
+  it("add without a concurrent change has no warning", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { versions: [7, 8] });
+    const result = await call(client, "tracklist_add", { uris: [TONE_659] });
+    expect(result.structuredContent).toMatchObject({ version: 8 });
+    expect(result.structuredContent).not.toHaveProperty("warning");
+  });
+});
