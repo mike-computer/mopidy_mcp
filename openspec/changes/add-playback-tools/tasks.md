@@ -89,7 +89,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   - "Seek in a track without a known duration": also add a case with `length: 0`, which must not send a seek command either
   - "Backend rejects the seek"
 - [x] 3.4 Add `playback_get_history` (D8) using `pageInput({ defaultLimit: 50, maxLimit: 200 })` and `paginate` (library S4). Verify with tests for "History lists recently played tracks newest first" (`toStrictEqual`), "History is paginated" and "Empty history". Add a case in which a `Ref.name` of `""` gives an entry without a `name` key.
-- [ ] 3.5 Verify the tool list with protocol tests in `src/tools/playback.test.ts`:
+- [x] 3.5 Verify the tool list with protocol tests in `src/tools/playback.test.ts`:
   - "Playback read tools available in read-only mode" (read-only config)
   - "Playback tool annotations": compare the listed `annotations` of all eight tools with the design.md D9 table
   - "Play, stop and next descriptions warn about consume mode"

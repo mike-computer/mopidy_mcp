@@ -1059,3 +1059,71 @@ describe("playback_get_history", () => {
     });
   });
 });
+
+describe("playback tool list", () => {
+  const CONTROL_TOOLS = [
+    "playback_play",
+    "playback_pause",
+    "playback_stop",
+    "playback_next",
+    "playback_previous",
+    "playback_seek",
+  ];
+
+  async function playbackTools(client: Client) {
+    const { tools } = await client.listTools();
+    return tools.filter((tool) => tool.name.startsWith("playback_"));
+  }
+
+  it("Playback read tools available in read-only mode", async () => {
+    const client = await setup(["--read-only"]);
+    const names = (await playbackTools(client)).map((tool) => tool.name);
+    expect(names.sort()).toEqual([
+      "playback_get_history",
+      "playback_get_status",
+    ]);
+    for (const name of CONTROL_TOOLS) expect(names).not.toContain(name);
+  });
+
+  it("Playback tool annotations", async () => {
+    const client = await setup();
+    const hints = (readOnlyHint: boolean, idempotentHint: boolean) => ({
+      readOnlyHint,
+      destructiveHint: false,
+      idempotentHint,
+    });
+    const annotations = Object.fromEntries(
+      (await playbackTools(client)).map((tool) => [
+        tool.name,
+        {
+          readOnlyHint: tool.annotations?.readOnlyHint,
+          destructiveHint: tool.annotations?.destructiveHint,
+          idempotentHint: tool.annotations?.idempotentHint,
+        },
+      ]),
+    );
+    expect(annotations).toStrictEqual({
+      playback_get_status: hints(true, true),
+      playback_get_history: hints(true, true),
+      playback_pause: hints(false, true),
+      playback_stop: hints(false, true),
+      playback_seek: hints(false, true),
+      playback_play: hints(false, false),
+      playback_next: hints(false, false),
+      playback_previous: hints(false, false),
+    });
+  });
+
+  it("Play, stop and next descriptions warn about consume mode", async () => {
+    const client = await setup();
+    const descriptions = Object.fromEntries(
+      (await playbackTools(client)).map((tool) => [
+        tool.name,
+        tool.description ?? "",
+      ]),
+    );
+    for (const name of ["playback_play", "playback_stop", "playback_next"])
+      expect(descriptions[name]).toContain("consume");
+    expect(descriptions.playback_previous).not.toMatch(/remov/i);
+  });
+});
