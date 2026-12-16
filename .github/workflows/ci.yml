@@ -19,8 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Lowest Node the dev toolchain supports (vitest, dependency-cruiser) and the latest LTS.
-        node: ["22", "lts/*"]
+        # Minimum supported Node (package.json engines) and the latest LTS; identical today,
+        # they diverge once a newer LTS ships.
+        node: ["26", "lts/*"]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
