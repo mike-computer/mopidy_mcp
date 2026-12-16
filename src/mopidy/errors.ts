@@ -47,15 +47,20 @@ export class MopidyServerError extends MopidyError {
   }
 }
 
-const MAX_QUOTED_URIS = 5;
+const MAX_QUOTED_ITEMS = 5;
 
-/** Up to five quoted URIs, then "and N more" (spec: long URI lists are truncated). */
-function quoteUris(uris: readonly string[]): string {
-  const quoted = uris
-    .slice(0, MAX_QUOTED_URIS)
-    .map((uri) => JSON.stringify(uri))
+/**
+ * Up to five items, then "and N more" (spec: long lists are truncated). A
+ * number is a tracklist ID (`tlid <n>`), a string a URI (JSON-quoted).
+ */
+function quoteItems(items: readonly (number | string)[]): string {
+  const quoted = items
+    .slice(0, MAX_QUOTED_ITEMS)
+    .map((item) =>
+      typeof item === "number" ? `tlid ${String(item)}` : JSON.stringify(item),
+    )
     .join(", ");
-  const rest = uris.length - MAX_QUOTED_URIS;
+  const rest = items.length - MAX_QUOTED_ITEMS;
   return rest > 0 ? `${quoted} and ${String(rest)} more` : quoted;
 }
 
@@ -71,8 +76,8 @@ export class MopidyUnknownUriError extends MopidyError {
   ) {
     super(
       enabledSchemes === undefined
-        ? `Mopidy found nothing for ${quoteUris(uris)}. Copy the URI exactly from library_search or library_browse results, then retry.`
-        : `No enabled Mopidy backend handles ${quoteUris(uris)}. Enabled URI schemes: ${enabledSchemes.join(", ")}. Use a URI with one of these schemes, for example from library_search or library_browse.`,
+        ? `Mopidy found nothing for ${quoteItems(uris)}. Copy the URI exactly from library_search or library_browse results, then retry.`
+        : `No enabled Mopidy backend handles ${quoteItems(uris)}. Enabled URI schemes: ${enabledSchemes.join(", ")}. Use a URI with one of these schemes, for example from library_search or library_browse.`,
     );
   }
 }
@@ -90,6 +95,90 @@ export class MopidyUnsupportedError extends MopidyError {
   ) {
     super(`Mopidy cannot ${operation}: ${reason}. ${nextStep}`);
   }
+}
+
+/**
+ * The request conflicts with the current Mopidy state, which the caller can
+ * change (for example an empty tracklist or a stale tracklist version). Use the
+ * builders below for the tracklist cases, so their wording stays fixed.
+ */
+export class MopidyPreconditionError extends MopidyError {
+  override name = "MopidyPreconditionError";
+  constructor(
+    readonly operation: string,
+    readonly reason: string,
+    readonly nextStep: string,
+  ) {
+    super(`Cannot ${operation}: ${reason}. ${nextStep}`);
+  }
+}
+
+export function emptyTracklistError(
+  operation: string,
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    "the tracklist is empty",
+    "Add tracks with tracklist_add first.",
+  );
+}
+
+/** `length` is at least 1; check for an empty tracklist first. */
+export function positionOutOfRangeError(
+  operation: string,
+  problem: string,
+  length: number,
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    `${problem}, but the tracklist has ${String(length)} entries (positions 0 to ${String(length - 1)})`,
+    "Nothing was changed; call tracklist_list for the current positions, then retry.",
+  );
+}
+
+/** `items` are tlids (numbers) or URIs (strings). */
+export function notInTracklistError(
+  operation: string,
+  items: readonly (number | string)[],
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    `no tracklist entry matches ${quoteItems(items)}; it may already have been removed, by you or another client`,
+    "Call tracklist_list for the current entries.",
+  );
+}
+
+export function tracklistChangedError(
+  operation: string,
+  expectedVersion: number,
+  actualVersion: number,
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    `the tracklist changed since version ${String(expectedVersion)} (it is now version ${String(actualVersion)}), so positions you read may be stale`,
+    "Nothing was changed; call tracklist_list and retry with the new positions and version.",
+  );
+}
+
+export function tracklistFullError(operation: string): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    "the tracklist is full (Mopidy's core/max_tracklist_length setting), and some of the tracks may have been added",
+    "Remove entries with tracklist_remove or tracklist_clear, call tracklist_list, then retry.",
+  );
+}
+
+export function emptyPlaylistsError(
+  operation: string,
+  uris: readonly string[],
+): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    operation,
+    uris.length === 1
+      ? `${quoteItems(uris)} is an empty playlist`
+      : `${quoteItems(uris)} are empty playlists`,
+    "Choose another playlist, or add tracks to it first.",
+  );
 }
 
 // A type alias (not an interface) so it stays assignable to the SDK's
