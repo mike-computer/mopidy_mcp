@@ -1754,6 +1754,74 @@
     }
   },
   {
+    "name": "playlists_create",
+    "title": "Create a stored playlist",
+    "description": "Create a stored playlist, optionally with initial tracks from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks. Nothing is created if any URI resolves to nothing. Fails if a playlist with the same name already exists, because some backends would empty it; add to the existing one with playlists_add_tracks instead. uriScheme picks the backend; see uriSchemes from playlists_list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Name of the new playlist (1-100 characters). Some backends adjust it, for example m3u replaces / with |; the result has the final name."
+        },
+        "uriScheme": {
+          "description": "URI scheme of the backend to store the playlist in, from uriSchemes of playlists_list (for example m3u). Omit to let Mopidy choose.",
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9+.-]*$"
+        },
+        "trackUris": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Up to 100 track, album, stored-playlist or other library URIs whose tracks become the playlist's initial tracks, in order; at most 500 tracks in total. Duplicates are kept."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "URI of the new playlist."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the new playlist."
+        }
+      },
+      "required": [
+        "uri",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
     "name": "playlists_add_tracks",
     "title": "Add tracks to a stored playlist",
     "description": "Add tracks to a stored playlist without touching its existing tracks, from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks per call. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",

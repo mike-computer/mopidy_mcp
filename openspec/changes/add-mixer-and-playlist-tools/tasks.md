@@ -96,7 +96,7 @@ All tests live in `src/tools/playlists.test.ts`.
 
 All tests live in `src/tools/playlists.test.ts`.
 
-- [ ] 5.1 Add `playlists_create` (D7): resolution outside the queue, the rest inside. Verify with tests for playlists:
+- [x] 5.1 Add `playlists_create` (D7): resolution outside the queue, the rest inside. Verify with tests for playlists:
   - "Create an empty playlist" (`fake.calls` shows `create` params without `uri_scheme`)
   - "Create a playlist in a chosen backend"
   - "Create a playlist with tracks" (`core.library.lookup` precedes `core.playlists.create` in `fake.calls`)

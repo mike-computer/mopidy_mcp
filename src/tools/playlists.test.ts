@@ -649,3 +649,183 @@ describe("playlist write queue", () => {
     expect(saves()).toHaveLength(1);
   });
 });
+
+/**
+ * Mopidy creating m3u playlists: create answers an empty playlist named as
+ * asked, with an m3u URI. as_list answers `existing`.
+ */
+function scriptCreate(existing: ReturnType<typeof ref>[] = []): void {
+  fake.respond("core.playlists.as_list", existing);
+  fake.respond("core.playlists.create", (params) => {
+    const { name } = params as { name: string };
+    return {
+      ...playlist(`m3u:${encodeURIComponent(name)}.m3u8`, []),
+      name,
+    };
+  });
+}
+
+describe("playlists_create", () => {
+  const YT = "youtube:video:gAjR4_CbPpQ";
+
+  it("Create an empty playlist", async () => {
+    const client = await setup();
+    scriptCreate();
+    const result = await call(client, "playlists_create", {
+      name: "Road trip",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toStrictEqual({
+      uri: ROAD_TRIP,
+      name: "Road trip",
+      trackCount: 0,
+    });
+    expect(callsOf("core.playlists.create")).toEqual([
+      { method: "core.playlists.create", params: { name: "Road trip" } },
+    ]);
+    expect(callsOf("core.playlists.save")).toEqual([]);
+  });
+
+  it("Create a playlist in a chosen backend", async () => {
+    const client = await setup();
+    scriptCreate();
+    const result = await call(client, "playlists_create", {
+      name: "Focus",
+      uriScheme: "m3u",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(callsOf("core.playlists.create")).toEqual([
+      {
+        method: "core.playlists.create",
+        params: { name: "Focus", uri_scheme: "m3u" },
+      },
+    ]);
+  });
+
+  it("Create a playlist with tracks", async () => {
+    const client = await setup();
+    scriptCreate();
+    const { saves } = scriptStore({});
+    scriptLibrary({ [TONE_440]: [full(TONE_440)], [YT]: [full(YT)] });
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: [TONE_440, YT],
+    });
+    expect(result.structuredContent).toStrictEqual({
+      uri: "m3u:Mix.m3u8",
+      name: "Mix",
+      trackCount: 2,
+    });
+    expect(methods().indexOf("core.library.lookup")).toBeLessThan(
+      methods().indexOf("core.playlists.create"),
+    );
+    expect(saves()).toStrictEqual([
+      {
+        ...playlist("m3u:Mix.m3u8", []),
+        name: "Mix",
+        tracks: [full(TONE_440), full(YT)],
+      },
+    ]);
+  });
+
+  it("Create with an unknown track URI creates nothing", async () => {
+    const client = await setup();
+    scriptCreate();
+    scriptLibrary({});
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: ["file:///music/missing.wav"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"file:///music/missing.wav"');
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("Too many tracks in a new playlist", async () => {
+    const client = await setup();
+    scriptCreate();
+    scriptLibrary({
+      [ALBUM]: Array.from({ length: 501 }, (_, i) =>
+        full(`file:///music/album/${String(i)}`),
+      ),
+    });
+    const result = await call(client, "playlists_create", {
+      name: "Big",
+      trackUris: [ALBUM],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("at most 500 tracks");
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("Create refuses an existing name", async () => {
+    const client = await setup();
+    scriptCreate([ref(ROAD_TRIP, "Road trip", "playlist")]);
+    const result = await call(client, "playlists_create", {
+      name: "road trip ",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`"${ROAD_TRIP}"`);
+    expect(result.text).toContain("playlists_add_tracks");
+    expect(result.text).toContain("another name");
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("checks names only within the chosen uriScheme", async () => {
+    const client = await setup();
+    fake.playlistUriSchemes = ["m3u", "spotify"];
+    scriptCreate([ref("spotify:playlist:x", "Mix", "playlist")]);
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      uriScheme: "m3u",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(callsOf("core.playlists.create")).toHaveLength(1);
+  });
+
+  it("Create in a scheme without playlist support", async () => {
+    const client = await setup();
+    scriptCreate();
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      uriScheme: "youtube",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("playlist URI schemes: m3u");
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("No backend stores playlists", async () => {
+    const client = await setup();
+    fake.playlistUriSchemes = [];
+    scriptCreate();
+    const result = await call(client, "playlists_create", { name: "Mix" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("no enabled backend stores playlists");
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
+  it("Backend declines to create", async () => {
+    const client = await setup();
+    scriptCreate();
+    fake.respond("core.playlists.create", null);
+    const result = await call(client, "playlists_create", { name: "Mix" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the backend did not create it");
+  });
+
+  it("names the created playlist and playlists_delete when saving its tracks fails", async () => {
+    const client = await setup();
+    scriptCreate();
+    fake.respond("core.playlists.save", null);
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: [TONE_440],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"m3u:Mix.m3u8"');
+    expect(result.text).toContain("playlists_add_tracks");
+    expect(result.text).toContain("playlists_delete");
+  });
+});

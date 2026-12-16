@@ -327,4 +327,115 @@ const addTracks = defineTool({
   },
 });
 
-export const playlistsTools: readonly Tool[] = [list, get, addTracks];
+const create = defineTool({
+  name: "playlists_create",
+  toolset: "playlists",
+  title: "Create a stored playlist",
+  description:
+    "Create a stored playlist, optionally with initial tracks from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks. Nothing is created if any URI resolves to nothing. Fails if a playlist with the same name already exists, because some backends would empty it; add to the existing one with playlists_add_tracks instead. uriScheme picks the backend; see uriSchemes from playlists_list.",
+  inputSchema: z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .describe(
+        "Name of the new playlist (1-100 characters). Some backends adjust it, for example m3u replaces / with |; the result has the final name.",
+      ),
+    uriScheme: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(32)
+      .regex(/^[a-z][a-z0-9+.-]*$/, "Expected a URI scheme such as m3u")
+      .optional()
+      .describe(
+        "URI scheme of the backend to store the playlist in, from uriSchemes of playlists_list (for example m3u). Omit to let Mopidy choose.",
+      ),
+    trackUris: urisField(
+      "Up to 100 track, album, stored-playlist or other library URIs whose tracks become the playlist's initial tracks, in order; at most 500 tracks in total. Duplicates are kept.",
+      100,
+    ).optional(),
+  }),
+  outputSchema: z.object({
+    uri: z.string().describe("URI of the new playlist."),
+    name: playlistNameOutput,
+    trackCount: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Number of tracks in the new playlist."),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  handler: async ({ name, uriScheme: scheme, ...source }, { client }) => {
+    // Resolve first, outside the queue, so a bad URI creates nothing (D7).
+    const tracks =
+      source.trackUris === undefined
+        ? undefined
+        : await resolveTrackSource(client, { trackUris: source.trackUris });
+    return exclusive(client, async () => {
+      const [schemes, existing] = await client.call((mopidy) => {
+        const playlists = playlistsApi(mopidy);
+        return Promise.all([playlists.getUriSchemes(), playlists.asList()]);
+      });
+      const operation = `create playlist ${JSON.stringify(name)}`;
+      if (schemes.length === 0)
+        throw new MopidyUnsupportedError(
+          operation,
+          "no enabled backend stores playlists",
+          "Enable a Mopidy extension that stores playlists (Mopidy's bundled m3u extension does), then retry.",
+        );
+      if (scheme !== undefined && !schemes.includes(scheme))
+        throw new MopidyUnsupportedError(
+          `${operation} in ${scheme}`,
+          `the ${scheme} backend does not store playlists (playlist URI schemes: ${schemes.join(", ")})`,
+          "Use one of these schemes as uriScheme, or omit it.",
+        );
+      const key = name.toLowerCase();
+      const duplicate = existing.find(
+        (ref) =>
+          (scheme === undefined || uriScheme(ref.uri) === scheme) &&
+          ref.name?.trim().toLowerCase() === key,
+      );
+      if (duplicate !== undefined)
+        throw new MopidyPreconditionError(
+          operation,
+          `a playlist with this name already exists: ${JSON.stringify(duplicate.uri)}; creating it again would empty it on some backends`,
+          "Use playlists_add_tracks with that URI, or choose another name.",
+        );
+      const created = await client.call((mopidy) =>
+        playlistsApi(mopidy).create(name, scheme),
+      );
+      if (created === null)
+        throw new MopidyUnsupportedError(
+          operation,
+          "the backend did not create it; it may not support creating playlists, or it failed (see the Mopidy log)",
+          "Check playlists_list, or retry with another uriScheme.",
+        );
+      let result = created;
+      if (tracks !== undefined) {
+        const saved = await client.call((mopidy) =>
+          playlistsApi(mopidy).save({ ...created, tracks }),
+        );
+        if (saved === null)
+          throw new MopidyUnsupportedError(
+            `save the tracks of the new playlist ${JSON.stringify(created.uri)}`,
+            "the playlist was created empty, but the backend did not save its tracks (see the Mopidy log)",
+            "Add them with playlists_add_tracks, or remove the empty playlist with playlists_delete.",
+          );
+        result = saved;
+      }
+      return {
+        uri: result.uri,
+        ...nameOf(result),
+        trackCount: result.tracks.length,
+      };
+    });
+  },
+});
+
+export const playlistsTools: readonly Tool[] = [list, get, create, addTracks];
