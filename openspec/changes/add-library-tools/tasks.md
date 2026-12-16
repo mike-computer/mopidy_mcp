@@ -35,7 +35,7 @@ All tool tests live in `src/tools/library.test.ts` and call the tools through an
 
 ## 5. Documentation and smoke run
 
-- [ ] 5.1 Update `README.md`: the status line, and the Tools table with one row per library tool (toolset `library`, read-only `yes`, one-line description). Verify `pnpm check` passes, including `test/docs.test.ts`.
+- [x] 5.1 Update `README.md`: the status line, and the Tools table with one row per library tool (toolset `library`, read-only `yes`, one-line description). Verify `pnpm check` passes, including `test/docs.test.ts`.
 - [ ] 5.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without the recorded results. It is not part of `pnpm check`. (Ticking every box switches on `test/spec-coverage.test.ts` for this change, so a skipped smoke run must not hide behind a ticked box.) Run `docker compose -f dev/mopidy/compose.yaml up -d --build`, then `pnpm inspect`, and call:
   - `library_browse` without `uri`, then with `file:///music`.
   - `library_search` with `query: "daft punk"` and `uris: ["youtube:"]` (expect `totals` of 15 tracks and 15 albums); the same with `artist: "zzzqqq"` added (expect the same kind of results, L11); `query: "tone"` with `uris: ["file:"]` (expect the unsupported error).

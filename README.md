@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
 
-> Status: early development. The server runs and exposes `server_get_status`; playback, tracklist, library, mixer and playlist tools are coming.
+> Status: early development. The server exposes `server_get_status` and the `library` tools (browse, search, look up, images); playback, tracklist, mixer and playlist tools are coming.
 
 ## Requirements
 
@@ -62,9 +62,13 @@ Flags take precedence over environment variables.
 
 ## Tools
 
-| Tool                | Toolset  | Read-only | Description                                                            |
-| ------------------- | -------- | --------- | ---------------------------------------------------------------------- |
-| `server_get_status` | `server` | yes       | Connection state, Mopidy version, and URI schemes of enabled backends. |
+| Tool                 | Toolset   | Read-only | Description                                                            |
+| -------------------- | --------- | --------- | ---------------------------------------------------------------------- |
+| `server_get_status`  | `server`  | yes       | Connection state, Mopidy version, and URI schemes of enabled backends. |
+| `library_browse`     | `library` | yes       | List backend root directories, or the entries of a directory URI.      |
+| `library_search`     | `library` | yes       | Search tracks, albums and artists by free text or field filters.       |
+| `library_lookup`     | `library` | yes       | Resolve track, album, playlist or channel URIs to their tracks.        |
+| `library_get_images` | `library` | yes       | Cover image URLs and sizes for URIs.                                   |
 
 ## Development
 
