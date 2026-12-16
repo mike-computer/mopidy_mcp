@@ -21,6 +21,13 @@ The `playback` toolset SHALL contain:
 - **WHEN** a client lists tools with default configuration
 - **THEN** the eight playback tools carry exactly the `readOnlyHint`, `destructiveHint` and `idempotentHint` values this requirement lists
 
+### Requirement: Consume mode is stated in the tool descriptions
+The descriptions of `playback_play`, `playback_stop` and `playback_next` SHALL state that, with the tracklist option consume on, Mopidy removes the track that was playing from the tracklist.
+
+#### Scenario: Play, stop and next descriptions warn about consume mode
+- **WHEN** a client lists tools with default configuration
+- **THEN** the descriptions of `playback_play`, `playback_stop` and `playback_next` each contain `consume`, and the description of `playback_previous` does not say that it removes a track
+
 ### Requirement: Playback status shape
 `playback_get_status` SHALL take no input. It SHALL return `state` (`playing`, `paused` or `stopped`), `positionMs`, `track` when a track is playing, paused or selected, and `streamTitle` when Mopidy reports one. `track` is the current tracklist track, rendered compactly with its `tlid`. The other playback tools SHALL return this same status object on success, read after their action.
 
@@ -45,7 +52,7 @@ The `playback` toolset SHALL contain:
 - **THEN** after the bounded wait the result has `isError: true` with the offline message
 
 ### Requirement: Play or resume
-`playback_play` SHALL take an optional `tlid` (an integer of at least 1). Without `tlid`, it SHALL resume when paused, SHALL start the current track or the first track when stopped, and SHALL NOT send a play command when already playing. With `tlid`, it SHALL play that tracklist track from its start.
+`playback_play` SHALL take an optional `tlid` (an integer of at least 1). Without `tlid`, it SHALL resume when paused, SHALL start the current track or the first track when stopped, and SHALL NOT send a play command when already playing. With `tlid`, it SHALL play that tracklist track from its start, also when it is the current track.
 
 #### Scenario: Play starts playback when stopped
 - **GIVEN** Mopidy is stopped and the tracklist has two tracks
@@ -63,50 +70,68 @@ The `playback` toolset SHALL contain:
 - **THEN** no play command is sent, and the result has `state: "playing"`, tlid 2 and `positionMs: 3004`
 
 #### Scenario: Play a track by tlid
-- **GIVEN** the tracklist contains tlid 6
+- **GIVEN** Mopidy is stopped with tlid 2 selected, and the tracklist contains tlid 6
 - **WHEN** `playback_play` is called with `tlid: 6`
 - **THEN** Mopidy is asked to play `{ tlid: 6 }`, and the result has `state: "playing"` and the track with tlid 6
+
+#### Scenario: Play the current track by tlid restarts it
+- **GIVEN** Mopidy is playing tlid 6 at 12000 ms
+- **WHEN** `playback_play` is called with `tlid: 6`
+- **THEN** Mopidy is asked to play `{ tlid: 6 }`, and the result has `state: "playing"`, the track with tlid 6 and the position Mopidy reports after the restart, without `isError`
 
 #### Scenario: Invalid tlid is rejected before Mopidy is called
 - **WHEN** `playback_play` is called with `tlid: 0`
 - **THEN** the result has `isError: true` naming `tlid`, and nothing is sent to Mopidy
 
 ### Requirement: Play fails when there is nothing to play
-`playback_play` SHALL fail with `isError: true`, without sending a play command, when the tracklist is empty, or when the given `tlid` is not in the tracklist. The message SHALL say which case applies and how to continue.
+`playback_play` SHALL fail with `isError: true`, without sending a play command, when the tracklist is empty, or when the given `tlid` is not in the tracklist. These are precondition failures in the `server-runtime` format that `add-tracklist-tools` introduces (`Cannot <operation>: <reason>. <next step>`).
 
 #### Scenario: Play on an empty tracklist
 - **GIVEN** the tracklist is empty
 - **WHEN** `playback_play` is called without `tlid`
-- **THEN** the result has `isError: true`, says the tracklist is empty, suggests `tracklist_add`, and no play command is sent
+- **THEN** the result has `isError: true`, its text is exactly `Cannot play: the tracklist is empty. Add tracks with tracklist_add first.`, and no play command is sent
 
 #### Scenario: Play an unknown tlid
 - **GIVEN** the tracklist has no track with tlid 999
 - **WHEN** `playback_play` is called with `tlid: 999`
-- **THEN** the result has `isError: true`, names tlid 999, says no tracklist entry matches it, suggests `tracklist_list`, and no play command is sent
+- **THEN** the result has `isError: true`, its text contains `no tracklist entry matches tlid 999` and `tracklist_list`, and no play command is sent
 
 ### Requirement: Play waits for playback to start
-After the play command, `playback_play` SHALL re-read the status until playback has started (with `tlid`: that track is current), for at most 3 seconds. If the state is then still not `playing`, it SHALL fail with `isError: true`. If another track plays instead, it SHALL return that status without error.
+After the play command, `playback_play` SHALL re-read the status for at most 3 seconds until playback has started: without `tlid`, until the state is `playing`; with `tlid`, until the state is `playing` and that track is current. It SHALL then return that status.
 
 #### Scenario: Play waits for a slow stream to start
 - **GIVEN** after the play command Mopidy reports `stopped` twice and then `playing` tlid 6
 - **WHEN** `playback_play` is called with `tlid: 6`
 - **THEN** the result has `state: "playing"` and the track with tlid 6, and no `isError`
 
+### Requirement: Play reports a track that did not start
+When the 3-second wait ends without playback having started, `playback_play` with `tlid` SHALL succeed only if the state is `playing` and the current track differs from the one that was current before the command (Mopidy skipped to a later playable track). In every other case `playback_play` SHALL fail with `isError: true`, name the track that did not start, and suggest `playback_stop` followed by `playback_play` with the tlid of another track.
+
 #### Scenario: Play that does not start playback
-- **GIVEN** Mopidy stays `stopped` for more than 3 seconds after the play command
+- **GIVEN** Mopidy stays `stopped` with tlid 8 selected for more than 3 seconds after the play command
 - **WHEN** `playback_play` is called with `tlid: 9`
-- **THEN** the result has `isError: true`, says playback did not start and that the track may be unplayable, and suggests checking again with `playback_get_status`
+- **THEN** the result has `isError: true`, names tlid 9, says it did not start and may be unplayable or still buffering, and names `playback_get_status`, `playback_stop` and `playback_play`
+
+#### Scenario: Play of an unplayable track while another track plays
+- **GIVEN** Mopidy is playing tlid 24, and after the play command for tlid 25 it keeps reporting `playing` tlid 24 at position 0 for more than 3 seconds
+- **WHEN** `playback_play` is called with `tlid: 25`
+- **THEN** the result has `isError: true`, names tlid 25 and says it did not start, suggests `playback_stop` followed by `playback_play` with the tlid of another track, and exactly one play command was sent
 
 #### Scenario: Play skips an unplayable track
-- **GIVEN** after the play command for tlid 9 Mopidy keeps reporting `playing` tlid 10 for more than 3 seconds
+- **GIVEN** Mopidy is stopped with tlid 8 selected, and after the play command for tlid 9 it keeps reporting `playing` tlid 10 for more than 3 seconds
 - **WHEN** `playback_play` is called with `tlid: 9`
 - **THEN** the result has `state: "playing"` and the track with tlid 10, and no `isError`
+
+#### Scenario: Resume that does not start playback
+- **GIVEN** Mopidy is paused with no current track and stays `paused` for more than 3 seconds after the play command
+- **WHEN** `playback_play` is called without `tlid`
+- **THEN** the result has `isError: true`, says playback did not start, and names `playback_stop`
 
 ### Requirement: Play outcome is unknown after a timeout or a dropped connection
 When the play command times out or the connection drops while it is pending, `playback_play` SHALL return the timeout or connection-lost error and SHALL NOT resend the command.
 
 #### Scenario: Play that times out is not retried
-- **GIVEN** Mopidy does not answer the play command
+- **GIVEN** Mopidy answers the status reads but does not answer the play command
 - **WHEN** `playback_play` is called and the call timeout elapses
 - **THEN** the result has `isError: true`, says the operation may still have been applied, and exactly one play command was sent
 
@@ -139,15 +164,20 @@ When the play command times out or the connection drops while it is pending, `pl
 - **THEN** the result has `isError: true`, says the track could not be paused, and suggests `playback_stop`
 
 ### Requirement: Stop
-`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status, in which the current track stays selected.
+`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy removes the stopped track from the tracklist, and the status then has no `track`.
 
 #### Scenario: Stop keeps the current track selected
-- **GIVEN** Mopidy is playing tlid 6
+- **GIVEN** Mopidy is playing tlid 6 with consume off
 - **WHEN** `playback_stop` is called
 - **THEN** Mopidy is asked to stop, and the result has `state: "stopped"`, `positionMs: 0` and the track with tlid 6
 
+#### Scenario: Stop in consume mode removes the stopped track
+- **GIVEN** Mopidy is playing tlid 24 with consume on, and after the stop command reports `stopped` with no current track
+- **WHEN** `playback_stop` is called
+- **THEN** Mopidy is asked to stop, and the result is exactly `{ state: "stopped", positionMs: 0 }`, without `isError`
+
 ### Requirement: Skip to the next or previous track
-`playback_next` and `playback_previous` SHALL take no input and SHALL keep the playing, paused or stopped state. Each SHALL fail with `isError: true`, without sending its command, when no track is current or when Mopidy reports no next (or previous) track. After the command, each SHALL re-read the status until that track is current, for at most 3 seconds, and return it.
+`playback_next` and `playback_previous` SHALL take no input and SHALL keep the playing, paused or stopped state. Each SHALL fail with `isError: true`, without sending its command, when no track is current or when Mopidy reports no next (or previous) track. After the command, each SHALL re-read the status for at most 3 seconds until the reported next (or previous) track is current in the state from before the command, and return it.
 
 #### Scenario: Next track
 - **GIVEN** Mopidy is playing tlid 10 and reports tlid 11 as the next track
@@ -179,10 +209,28 @@ When the play command times out or the connection drops while it is pending, `pl
 - **WHEN** `playback_previous` is called
 - **THEN** Mopidy is asked to go to the previous track, and the result has the track with tlid 11
 
-#### Scenario: Next when the connection drops mid-call
-- **GIVEN** the connection closes while the next command is pending
+#### Scenario: Next skips an unplayable track
+- **GIVEN** Mopidy is playing tlid 10 and reports tlid 11 as the next track, and after the next command it keeps reporting `playing` tlid 12 for more than 3 seconds
 - **WHEN** `playback_next` is called
-- **THEN** the result has `isError: true`, says the outcome is unknown, and the command is not resent
+- **THEN** the result has `state: "playing"` and the track with tlid 12, and no `isError`
+
+#### Scenario: Next when the connection drops mid-call
+- **GIVEN** Mopidy answers the status reads, and the connection closes while the next command is pending
+- **WHEN** `playback_next` is called
+- **THEN** the result has `isError: true`, says the outcome is unknown, and exactly one next command was sent
+
+### Requirement: Skip onto an unplayable track fails
+When, after the next (or previous) command and the 3-second wait, Mopidy reports no current track or a state other than the one before the command, `playback_next` (`playback_previous`) SHALL fail with `isError: true`. The message SHALL name the track that could not be played and suggest `tracklist_list` and `playback_play` with a tlid.
+
+#### Scenario: Next onto an unplayable last track
+- **GIVEN** Mopidy is playing tlid 26 and reports tlid 25 as the next track, and after the next command it reports `stopped` with no current track
+- **WHEN** `playback_next` is called
+- **THEN** the result has `isError: true`, names tlid 25, says playback stopped, suggests `tracklist_list` and `playback_play` with a tlid, and exactly one next command was sent
+
+#### Scenario: Previous onto an unplayable first track
+- **GIVEN** Mopidy is paused in tlid 31 and reports tlid 30 as the previous track, and after the previous command it reports `stopped` with no current track
+- **WHEN** `playback_previous` is called
+- **THEN** the result has `isError: true`, names tlid 30, suggests `tracklist_list` and `playback_play` with a tlid, and exactly one previous command was sent
 
 ### Requirement: Seek
 `playback_seek` SHALL take `positionMs`, an integer from 0 to 86400000, and SHALL seek in the current track only when that track is playing or paused and has a known positive duration of at least `positionMs`. It SHALL return the status read after the seek.
