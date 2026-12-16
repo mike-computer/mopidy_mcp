@@ -103,7 +103,7 @@ All tests live in `src/resources/updates.test.ts`. A listener registered with `u
 
 ## 6. Smoke run against the dev Mopidy
 
-- [ ] 6.1 Add `test/integration/resources.test.ts` (run with `pnpm test:integration`, which is not part of `pnpm check`). It uses only `file:///music`, and its test names repeat these scenario titles:
+- [x] 6.1 Add `test/integration/resources.test.ts` (run with `pnpm test:integration`, which is not part of `pnpm check`). It uses only `file:///music`, and its test names repeat these scenario titles:
   - "Playback resource matches playback_get_status": while a tone plays, read `mopidy://playback` and call `playback_get_status`. Compare every field except `positionMs` exactly, and allow `positionMs` to differ by at most 1500 ms (the two reads happen at different times)
   - "Subscribed stdio client receives updates": use `useServer()` from `helpers.ts` (the spawned server over `StdioClientTransport`, which resets Mopidy before and after each test) and its `client`; subscribe to all four resources. The `beforeEach` reset changes Mopidy state, and its notifications can arrive after subscribing, so wait about 400 ms after subscribing and clear what was collected. Then call `tracklist_add`, `playback_play`, `playback_seek`, `mixer_set_state` (a volume different from the current one), `tracklist_set_options` with a value that actually changes (for example `repeat: true`; setting an option to its current value emits no event) and `playlists_create` (name from `playlistName("events")`, which the reset deletes). Expect at least one notification for each resource within 2 s of the matching call, and at most 2 notifications per resource per action (a count bound, not a spacing check on arrival times)
 
