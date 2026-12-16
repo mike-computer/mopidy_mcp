@@ -79,6 +79,35 @@ async function explainMissingPlaylist(
   throw new MopidyUnknownUriError([uri], undefined, PLAYLIST_SOURCE);
 }
 
+/** Per-client write queue: the settled tail and how many writes are in it (D13). */
+const writeQueues = new WeakMap<
+  MopidyClient,
+  { tail: Promise<void>; size: number }
+>();
+
+/**
+ * Runs `fn` after every earlier playlist write of this client has settled, so
+ * read-modify-write edits through this server never interleave (D13). A failed
+ * write does not block the next one.
+ */
+function exclusive<T>(client: MopidyClient, fn: () => Promise<T>): Promise<T> {
+  let queue = writeQueues.get(client);
+  if (queue === undefined) {
+    queue = { tail: Promise.resolve(), size: 0 };
+    writeQueues.set(client, queue);
+  }
+  const state = queue;
+  state.size += 1;
+  const run = state.tail.then(fn).finally(() => {
+    state.size -= 1;
+  });
+  state.tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 /** Most tracks one playlists_create or playlists_add_tracks call adds (D10). */
 const MAX_TRACKS_PER_EDIT = 500;
 
@@ -267,31 +296,34 @@ const addTracks = defineTool({
     idempotentHint: false,
   },
   handler: async ({ uri, position, ...source }, { client }) => {
+    // Resolving only reads and can be slow, so it runs outside the queue (D10).
     const tracks = await resolveTrackSource(client, source);
-    const playlist = await lookupPlaylist(client, uri);
-    const count = playlist.tracks.length;
-    const at = position ?? count;
-    if (at > count)
-      throw new MopidyPreconditionError(
-        `add tracks at position ${String(at)} of ${JSON.stringify(uri)}`,
-        `the playlist has ${String(count)} tracks`,
-        `Use a position from 0 to ${String(count)}, or omit position to append.`,
-      );
-    const saved = await savePlaylist(client, {
-      ...playlist,
-      tracks: [
-        ...playlist.tracks.slice(0, at),
-        ...tracks,
-        ...playlist.tracks.slice(at),
-      ],
+    return exclusive(client, async () => {
+      const playlist = await lookupPlaylist(client, uri);
+      const count = playlist.tracks.length;
+      const at = position ?? count;
+      if (at > count)
+        throw new MopidyPreconditionError(
+          `add tracks at position ${String(at)} of ${JSON.stringify(uri)}`,
+          `the playlist has ${String(count)} tracks`,
+          `Use a position from 0 to ${String(count)}, or omit position to append.`,
+        );
+      const saved = await savePlaylist(client, {
+        ...playlist,
+        tracks: [
+          ...playlist.tracks.slice(0, at),
+          ...tracks,
+          ...playlist.tracks.slice(at),
+        ],
+      });
+      return {
+        uri: saved.uri,
+        ...nameOf(saved),
+        added: tracks.length,
+        position: at,
+        trackCount: saved.tracks.length,
+      };
     });
-    return {
-      uri: saved.uri,
-      ...nameOf(saved),
-      added: tracks.length,
-      position: at,
-      trackCount: saved.tracks.length,
-    };
   },
 });
 

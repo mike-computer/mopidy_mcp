@@ -87,7 +87,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - the `playlists_add_tracks` half of "Both or neither track source is rejected" (neither given; `fake.calls` stays empty)
 
   Each asserts that `core.playlists.save` is absent from `fake.calls`, except the save-null and timeout tests.
-- [ ] 4.3 Add the per-client write queue `exclusive(client, fn)` (D13) around the read-and-write part of `playlists_add_tracks`, test-first:
+- [x] 4.3 Add the per-client write queue `exclusive(client, fn)` (D13) around the read-and-write part of `playlists_add_tracks`, test-first:
   - Write the test for playlists "Concurrent additions to one playlist keep both" exactly as design D13 describes (gate on `core.playlists.lookup`, two `core.library.lookup` calls, one `setImmediate` turn, then assert one lookup sent before opening the gate). Run it without the queue and see it fail. Then add the queue until it passes.
   - "A failed playlist write does not block the next one" (`fake.failOn("core.playlists.save", ...)` on the first save; one `isError` naming Mopidy's error, one success)
   - "Queued playlist writes fail fast while Mopidy is offline": this needs `playlists_delete`, so write it in task 5.4.

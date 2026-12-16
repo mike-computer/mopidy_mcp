@@ -580,3 +580,72 @@ describe("playlists_add_tracks failures", () => {
     expect(fake.calls).toEqual([]);
   });
 });
+
+describe("playlist write queue", () => {
+  const B = "file:///music/b.wav";
+  const C = "file:///music/c.wav";
+
+  it("Concurrent additions to one playlist keep both", async () => {
+    const client = await setup();
+    const playlists: Record<string, PlaylistModel> = {
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav"]),
+    };
+    const { saves } = scriptStore(playlists);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    // Mopidy holds back its answer to the playlist read until the gate opens.
+    fake.respond("core.playlists.lookup", (params) =>
+      gate.then(() =>
+        structuredClone(playlists[(params as { uri: string }).uri] ?? null),
+      ),
+    );
+    scriptLibrary({ [B]: [full(B)], [C]: [full(C)] });
+    const first = call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [B],
+    });
+    const second = call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [C],
+    });
+    // Both handlers have resolved their tracks and reached the queue.
+    await vi.waitFor(() => {
+      expect(callsOf("core.library.lookup")).toHaveLength(2);
+    });
+    // Everything after library.lookup is microtasks: an unqueued handler
+    // would have sent its playlist read by now.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(callsOf("core.playlists.lookup")).toHaveLength(1);
+    open();
+    const results = await Promise.all([first, second]);
+    expect(results.map((r) => r.isError)).toEqual([undefined, undefined]);
+    expect(
+      saves()
+        .at(-1)
+        ?.tracks.map((t) => t.uri)
+        .sort(),
+    ).toEqual(["file:///music/a.wav", B, C].sort());
+    expect(saves().at(-1)?.tracks[0]?.uri).toBe("file:///music/a.wav");
+  });
+
+  it("A failed playlist write does not block the next one", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav"]),
+    });
+    fake.failOn("core.playlists.save", "Application error", {
+      type: "OSError",
+      message: "disk full",
+    });
+    scriptLibrary({ [B]: [full(B)], [C]: [full(C)] });
+    const results = await Promise.all([
+      call(client, "playlists_add_tracks", { uri: ROAD_TRIP, trackUris: [B] }),
+      call(client, "playlists_add_tracks", { uri: ROAD_TRIP, trackUris: [C] }),
+    ]);
+    const failed = results.filter((r) => r.isError === true);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.text).toContain("OSError: disk full");
+    expect(results.filter((r) => r.isError === undefined)).toHaveLength(1);
+    expect(saves()).toHaveLength(1);
+  });
+});
