@@ -120,7 +120,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
 
 ## 4. Gate, documentation and smoke run
 
-- [ ] 4.1 Run `openspec validate add-tracklist-tools --strict` and `pnpm check`. Verify both pass, and paste their output into the PR description.
+- [x] 4.1 Run `openspec validate add-tracklist-tools --strict` and `pnpm check`. Verify both pass, and paste their output into the PR description.
 - [ ] 4.2 README tool table and smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional, and it must not be ticked without recorded results. It is not part of `pnpm check`. Ticking every box switches on `test/spec-coverage.test.ts` for this change, so a skipped smoke run must not hide behind a ticked box.
 
   README:
