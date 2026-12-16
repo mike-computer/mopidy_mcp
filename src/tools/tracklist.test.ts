@@ -99,6 +99,28 @@ function scriptTracklist(
   fake.respond("core.tracklist.get_consume", options.consume);
 }
 
+/** Scripts core.tracklist.get_version to answer `values` in turn, then the last one. */
+function scriptVersions(...values: number[]): void {
+  const queue = [...values];
+  fake.respond("core.tracklist.get_version", () =>
+    queue.length > 1 ? queue.shift() : queue[0],
+  );
+}
+
+/**
+ * Scripts what tracklist_add reads and sends: the add answers `added`, and the
+ * post-read reports the first new entry at `position` and the new `length`.
+ */
+function scriptAdd(
+  added: TlTrackModel[],
+  { position = 0, length = added.length, versions = [7, 8] } = {},
+): void {
+  fake.respond("core.tracklist.add", added);
+  fake.respond("core.tracklist.index", position);
+  fake.respond("core.tracklist.get_length", length);
+  scriptVersions(...versions);
+}
+
 const methods = () => fake.calls.map((c) => c.method);
 const callsOf = (method: string) =>
   fake.calls.filter((c) => c.method === method);
@@ -220,5 +242,149 @@ describe("tracklist_list", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain(`Mopidy is not reachable at ${URL}`);
     expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("tracklist_add", () => {
+  it("Add URIs to the end of the tracklist", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { position: 2, length: 3 });
+    const result = await call(client, "tracklist_add", { uris: [TONE_659] });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.tracklist.add")).toEqual([
+      { method: "core.tracklist.add", params: { uris: [TONE_659] } },
+    ]);
+    expect(callsOf("core.tracklist.index")).toEqual([
+      { method: "core.tracklist.index", params: { tlid: 8 } },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      added: [{ tlid: 8, uri: TONE_659 }],
+      addedCount: 1,
+      position: 2,
+      length: 3,
+      version: 8,
+      emptyPlaylists: [],
+    });
+  });
+
+  it("Add URIs at a position", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })], { position: 0, length: 3 });
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_659],
+      position: 0,
+    });
+    expect(callsOf("core.tracklist.add")).toEqual([
+      {
+        method: "core.tracklist.add",
+        params: { uris: [TONE_659], at_position: 0 },
+      },
+    ]);
+    expect(result.structuredContent).toMatchObject({ position: 0 });
+  });
+
+  it("Add at a position past the end appends", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(4, { uri: TONE_659 })], { position: 3, length: 4 });
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_659],
+      position: 999,
+    });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.tracklist.add")[0]?.params).toEqual({
+      uris: [TONE_659],
+      at_position: 999,
+    });
+    expect(result.structuredContent).toMatchObject({ position: 3 });
+  });
+
+  it("Add a URI that expands to many tracks", async () => {
+    const client = await setup();
+    scriptAdd(entries(60), { length: 60 });
+    const result = await call(client, "tracklist_add", {
+      uris: ["file:///music/album"],
+    });
+    const added = result.structuredContent?.added as { tlid: number }[];
+    expect(added).toHaveLength(50);
+    expect(added.map((entry) => entry.tlid)).toEqual(
+      Array.from({ length: 50 }, (_, i) => i + 1),
+    );
+    expect(result.structuredContent).toMatchObject({ addedCount: 60 });
+  });
+
+  it("Negative add position is rejected", async () => {
+    const client = await setup();
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_659],
+      position: -1,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("position");
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Too many URIs to add", async () => {
+    const client = await setup();
+    const result = await call(client, "tracklist_add", {
+      uris: Array.from({ length: 51 }, () => TONE_440),
+    });
+    expect(result.isError).toBe(true);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Add a URI whose scheme has no backend", async () => {
+    const client = await setup();
+    scriptAdd([]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["spotify:track:abc"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"spotify:track:abc"');
+    expect(result.text).toContain("Enabled URI schemes: file, youtube.");
+  });
+
+  it("Add a URI that resolves to nothing", async () => {
+    const client = await setup();
+    scriptAdd([]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["file:///music/gone.wav"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"file:///music/gone.wav"');
+    expect(result.text).toContain("library_search or library_browse");
+  });
+
+  it("Add a missing file as a placeholder entry", async () => {
+    const client = await setup();
+    const missing = "file:///music/missing.wav";
+    scriptAdd([tlTrack(4, { uri: missing, name: "missing.wav" })]);
+    const result = await call(client, "tracklist_add", { uris: [missing] });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent?.added).toStrictEqual([
+      { tlid: 4, uri: missing, name: "missing.wav" },
+    ]);
+  });
+
+  it("Add description warns about entries without a duration", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    const description =
+      tools.find((tool) => tool.name === "tracklist_add")?.description ?? "";
+    expect(description).toContain(
+      "An added entry without a duration may not exist on the backend",
+    );
+    expect(description).toContain("may fail to play");
+  });
+
+  it("Add while Mopidy is offline", async () => {
+    const client = await setup();
+    fake.goOffline();
+    vi.useFakeTimers();
+    const pending = call(client, "tracklist_add", { uris: [TONE_659] });
+    await vi.advanceTimersByTimeAsync(5000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`Mopidy is not reachable at ${URL}`);
+    expect(fake.calls).toEqual([]);
   });
 });

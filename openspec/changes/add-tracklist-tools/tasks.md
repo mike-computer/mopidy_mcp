@@ -57,7 +57,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "List an empty tracklist"
   - "List shows the next entry and the options"
   - "List the tracklist while Mopidy is offline" (fake timers past the 5 s wait)
-- [ ] 2.2 Add `tracklist_add` (D4) without `expectedVersion`, the full-tracklist mapping and the playlist expansion. It already calls `expandPlaylistUris`; the fake's default playlist schemes keep these tests free of extra scripting. It reads the version before and after (D11), but adds no `warning` yet. Verify with tests for:
+- [x] 2.2 Add `tracklist_add` (D4) without `expectedVersion`, the full-tracklist mapping and the playlist expansion. It already calls `expandPlaylistUris`; the fake's default playlist schemes keep these tests free of extra scripting. It reads the version before and after (D11), but adds no `warning` yet. Verify with tests for:
   - "Add URIs to the end of the tracklist"
   - "Add URIs at a position"
   - "Add at a position past the end appends"

@@ -859,5 +859,150 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "tracklist_add",
+    "title": "Add to the tracklist",
+    "description": "Add tracks to the Mopidy tracklist (the play queue) by URI: at the end, or at position (0 = top). Album and playlist URIs, including stored playlists, add all their tracks in order; emptyPlaylists lists stored playlists that had no tracks. Returns the new entries (up to 50) with their tlids, how many were added, where the first one landed, and the new tracklist version. Adding does not start playback; use the playback tools for that. An added entry without a duration may not exist on the backend (or is a stream) and may fail to play. With position, pass expectedVersion from tracklist_list to fail instead of inserting at a stale position. A warning in the result means another client changed the tracklist at the same time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Track, album or playlist URIs, for example from library_search or library_browse, or stored playlist URIs. An album or playlist URI adds all its tracks in order. A URI listed twice is added twice."
+        },
+        "position": {
+          "description": "Position to insert the first track at (0 = top of the tracklist). A position past the end appends. Omit to append.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tlid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Tracklist ID of this entry in the current tracklist."
+              }
+            },
+            "required": [
+              "uri",
+              "tlid"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The new entries, first 50 only; call tracklist_list for the rest."
+        },
+        "addedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries added; compare it with what you expected, since URIs that resolve to nothing are skipped."
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Position of the first new entry; null if it was removed again before it could be read."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries in the tracklist after the add."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "emptyPlaylists": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Given stored playlists that had no tracks, so added nothing. Usually empty."
+        }
+      },
+      "required": [
+        "added",
+        "addedCount",
+        "position",
+        "length",
+        "version",
+        "emptyPlaylists"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
   }
 ]

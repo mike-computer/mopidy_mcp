@@ -2,11 +2,16 @@
 // Mopidy tracklist (the play queue, shared with every other Mopidy client) and
 // set its playback options (design.md D1-D11).
 import { z } from "zod";
+import { MopidyUnknownUriError } from "../mopidy/errors.js";
 import { playbackApi } from "../mopidy/playback.js";
 import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
 import { pageInput, pageNextOffset, pageOutput } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
+import { assertSchemesEnabled, expandPlaylistUris, urisField } from "./uri.js";
+
+/** Most entries a mutating tool echoes; counts cover the rest. */
+const MAX_ECHOED = 50;
 
 /** A tracklist entry with its position (design.md D3). */
 const tracklistEntryOutput = tlTrackOutput.extend({
@@ -114,4 +119,93 @@ const list = defineTool({
   },
 });
 
-export const tracklistTools: readonly Tool[] = [list];
+const add = defineTool({
+  name: "tracklist_add",
+  toolset: "tracklist",
+  title: "Add to the tracklist",
+  description:
+    "Add tracks to the Mopidy tracklist (the play queue) by URI: at the end, or at position (0 = top). Album and playlist URIs, including stored playlists, add all their tracks in order; emptyPlaylists lists stored playlists that had no tracks. Returns the new entries (up to 50) with their tlids, how many were added, where the first one landed, and the new tracklist version. Adding does not start playback; use the playback tools for that. An added entry without a duration may not exist on the backend (or is a stream) and may fail to play. With position, pass expectedVersion from tracklist_list to fail instead of inserting at a stale position. A warning in the result means another client changed the tracklist at the same time.",
+  inputSchema: z.object({
+    uris: urisField(
+      "Track, album or playlist URIs, for example from library_search or library_browse, or stored playlist URIs. An album or playlist URI adds all its tracks in order. A URI listed twice is added twice.",
+      50,
+    ),
+    position: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Position to insert the first track at (0 = top of the tracklist). A position past the end appends. Omit to append.",
+      ),
+  }),
+  outputSchema: z.object({
+    added: z
+      .array(tlTrackOutput)
+      .describe(
+        "The new entries, first 50 only; call tracklist_list for the rest.",
+      ),
+    addedCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe(
+        "Number of entries added; compare it with what you expected, since URIs that resolve to nothing are skipped.",
+      ),
+    position: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .describe(
+        "Position of the first new entry; null if it was removed again before it could be read.",
+      ),
+    length: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Number of entries in the tracklist after the add."),
+    version: versionOutput,
+    emptyPlaylists: z
+      .array(z.string())
+      .describe(
+        "Given stored playlists that had no tracks, so added nothing. Usually empty.",
+      ),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  handler: async ({ uris, position }, { client }) => {
+    const expanded = await expandPlaylistUris(client, uris);
+    await client.call((mopidy) => tracklistApi(mopidy).getVersion());
+    const added = await client.call((mopidy) =>
+      tracklistApi(mopidy).add(expanded.uris, position),
+    );
+    const first = added[0];
+    if (first === undefined) {
+      await assertSchemesEnabled(client, expanded.uris);
+      const empty = new Set(expanded.emptyPlaylists);
+      throw new MopidyUnknownUriError(uris.filter((uri) => !empty.has(uri)));
+    }
+    const [firstPosition, length, version] = await client.call((mopidy) => {
+      const tracklist = tracklistApi(mopidy);
+      return Promise.all([
+        tracklist.index(first.tlid),
+        tracklist.getLength(),
+        tracklist.getVersion(),
+      ]);
+    });
+    return {
+      added: added.slice(0, MAX_ECHOED).map(formatTlTrack),
+      addedCount: added.length,
+      position: firstPosition,
+      length,
+      version,
+      emptyPlaylists: expanded.emptyPlaylists,
+    };
+  },
+});
+
+export const tracklistTools: readonly Tool[] = [list, add];
