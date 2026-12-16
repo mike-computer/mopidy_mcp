@@ -3,8 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectClient } from "../../test/helpers/connect.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
-import { playlist, ref, track } from "../../test/helpers/models.js";
-import type { PlaylistModel } from "../mopidy/models.js";
+import {
+  album,
+  artist,
+  playlist,
+  ref,
+  track,
+} from "../../test/helpers/models.js";
+import type { PlaylistModel, TrackModel } from "../mopidy/models.js";
 import { loadConfig } from "../config.js";
 import { createServer } from "../server.js";
 
@@ -244,5 +250,195 @@ describe("playlists_get", () => {
     const result = await pending;
     expect(result.isError).toBe(true);
     expect(result.text).toContain("did not respond within 1000 ms");
+  });
+});
+
+const TONE_440 = "file:///music/tone-440.wav";
+const TONE_523 = "file:///music/tone-523.wav";
+const ALBUM = "file:///music/album";
+const FOCUS = "m3u:Focus.m3u8";
+const EMPTY = "m3u:Empty.m3u8";
+
+/** A full Track model, as library.lookup returns it. */
+function full(uri: string): TrackModel {
+  return track({
+    uri,
+    name: uri.slice(uri.lastIndexOf("/") + 1),
+    artists: [artist({ name: "Tone" })],
+    album: album({ name: "Tones" }),
+    length: 30185,
+  });
+}
+
+/**
+ * Mopidy storing playlists: lookup answers a copy of the stored playlist (null
+ * when unknown), and save stores what it is sent and answers it.
+ */
+function scriptStore(playlists: Record<string, PlaylistModel>): {
+  saves: () => PlaylistModel[];
+} {
+  scriptLookup(playlists);
+  const saves: PlaylistModel[] = [];
+  fake.respond("core.playlists.save", (params) => {
+    const sent = (params as { playlist: PlaylistModel }).playlist;
+    saves.push(structuredClone(sent));
+    playlists[sent.uri] = structuredClone(sent);
+    return structuredClone(sent);
+  });
+  return { saves: () => saves };
+}
+
+/** Scripts core.library.lookup: each requested URI maps to its tracks, or []. */
+function scriptLibrary(tracks: Record<string, TrackModel[]>): void {
+  fake.respond("core.library.lookup", (params) =>
+    Object.fromEntries(
+      (params as { uris: string[] }).uris.map((uri) => [
+        uri,
+        tracks[uri] ?? [],
+      ]),
+    ),
+  );
+}
+
+const callsOf = (method: string) =>
+  fake.calls.filter((c) => c.method === method);
+
+describe("playlists_add_tracks", () => {
+  it("Append tracks to a playlist", async () => {
+    const client = await setup();
+    const a = full("file:///music/a.wav");
+    const b = full("file:///music/b.wav");
+    const target = {
+      ...playlist(ROAD_TRIP, []),
+      name: "Road trip",
+      tracks: [a, b],
+    };
+    const { saves } = scriptStore({ [ROAD_TRIP]: target });
+    scriptLibrary({ [TONE_523]: [full(TONE_523)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_523],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toStrictEqual({
+      uri: ROAD_TRIP,
+      name: "Road trip",
+      added: 1,
+      position: 2,
+      trackCount: 3,
+    });
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0]).toStrictEqual({
+      ...target,
+      tracks: [a, b, full(TONE_523)],
+    });
+  });
+
+  it("Insert tracks at a position", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav", "b.wav"]),
+    });
+    scriptLibrary({ [TONE_523]: [full(TONE_523)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_523],
+      position: 0,
+    });
+    expect(result.structuredContent).toMatchObject({ added: 1, position: 0 });
+    expect(saves()[0]?.tracks.map((t) => t.uri)).toEqual([
+      TONE_523,
+      "file:///music/a.wav",
+      "file:///music/b.wav",
+    ]);
+  });
+
+  it("Album URI adds all its tracks", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []),
+    });
+    const tracks = ["x", "y", "z"].map((n) => full(`file:///music/album/${n}`));
+    scriptLibrary({ [ALBUM]: tracks });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [ALBUM],
+    });
+    expect(result.structuredContent).toMatchObject({ added: 3, trackCount: 3 });
+    expect(saves()[0]?.tracks).toStrictEqual(tracks);
+  });
+
+  it("Stored playlist URI adds its tracks", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav"]),
+      [FOCUS]: stored(FOCUS, "Focus", ["x.wav", "y.wav"]),
+    });
+    scriptLibrary({
+      "file:///music/x.wav": [full("file:///music/x.wav")],
+      "file:///music/y.wav": [full("file:///music/y.wav")],
+    });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [FOCUS],
+    });
+    expect(result.structuredContent).toMatchObject({ added: 2, trackCount: 3 });
+    expect(saves()[0]?.tracks.map((t) => t.uri)).toEqual([
+      "file:///music/a.wav",
+      "file:///music/x.wav",
+      "file:///music/y.wav",
+    ]);
+  });
+
+  it("Track URIs are resolved before the playlist is read", async () => {
+    const client = await setup();
+    scriptStore({ [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav"]) });
+    scriptLibrary({ [TONE_523]: [full(TONE_523)] });
+    await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_523],
+    });
+    expect(methods()).toEqual([
+      "core.playlists.get_uri_schemes",
+      "core.library.lookup",
+      "core.playlists.lookup",
+      "core.playlists.save",
+    ]);
+  });
+
+  it("looks up duplicate trackUris once and adds them twice", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", []),
+    });
+    scriptLibrary({ [TONE_523]: [full(TONE_523)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [TONE_523, TONE_523],
+    });
+    expect(result.structuredContent).toMatchObject({ added: 2 });
+    expect(callsOf("core.library.lookup")).toEqual([
+      { method: "core.library.lookup", params: { uris: [TONE_523] } },
+    ]);
+    expect(saves()[0]?.tracks.map((t) => t.uri)).toEqual([TONE_523, TONE_523]);
+  });
+
+  it("Empty stored playlist next to other tracks is skipped", async () => {
+    const client = await setup();
+    const { saves } = scriptStore({
+      [ROAD_TRIP]: stored(ROAD_TRIP, "Road trip", ["a.wav"]),
+      [EMPTY]: stored(EMPTY, "Empty", []),
+    });
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_add_tracks", {
+      uri: ROAD_TRIP,
+      trackUris: [EMPTY, TONE_440],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject({ added: 1 });
+    expect(callsOf("core.library.lookup")).toEqual([
+      { method: "core.library.lookup", params: { uris: [TONE_440] } },
+    ]);
+    expect(saves()[0]?.tracks.at(-1)?.uri).toBe(TONE_440);
   });
 });

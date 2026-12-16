@@ -4,15 +4,25 @@
 import { z } from "zod";
 import type { MopidyClient } from "../mopidy/client.js";
 import {
+  emptyPlaylistsError,
+  MopidyPreconditionError,
   MopidyUnknownUriError,
   MopidyUnsupportedError,
 } from "../mopidy/errors.js";
-import type { PlaylistModel } from "../mopidy/models.js";
+import { libraryApi } from "../mopidy/library.js";
+import type { PlaylistModel, TrackModel } from "../mopidy/models.js";
 import { playlistsApi } from "../mopidy/playlists.js";
 import { formatRef, formatTrack, refOutput, trackOutput } from "./format.js";
 import { pageInput, pageOutput, paginate } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
-import { findUnhandledUris, uriField, uriScheme } from "./uri.js";
+import {
+  assertSchemesEnabled,
+  expandPlaylistUris,
+  findUnhandledUris,
+  uriField,
+  uriScheme,
+  urisField,
+} from "./uri.js";
 
 const PAGE = { defaultLimit: 50, maxLimit: 200 };
 
@@ -67,6 +77,72 @@ async function explainMissingPlaylist(
       "Use library_lookup to get its tracks, or playlists_create to make a stored playlist with them.",
     );
   throw new MopidyUnknownUriError([uri], undefined, PLAYLIST_SOURCE);
+}
+
+/** Most tracks one playlists_create or playlists_add_tracks call adds (D10). */
+const MAX_TRACKS_PER_EDIT = 500;
+
+function tooManyTracksError(count: number): MopidyPreconditionError {
+  return new MopidyPreconditionError(
+    `add ${String(count)} tracks`,
+    `at most ${String(MAX_TRACKS_PER_EDIT)} tracks can be added in one call`,
+    `Add fewer URIs per call; a single URI with more than ${String(MAX_TRACKS_PER_EDIT)} tracks cannot be added.`,
+  );
+}
+
+/**
+ * The tracks of `uris`, in order and with duplicates, exactly as
+ * library.lookup returns them (D10). Stored playlists are expanded first.
+ * Fails without writing anything when a URI resolves to nothing, when only
+ * empty stored playlists were given, or when there are more than 500 tracks.
+ */
+async function resolveTrackUris(
+  client: MopidyClient,
+  uris: readonly string[],
+): Promise<TrackModel[]> {
+  const expanded = await expandPlaylistUris(client, uris);
+  if (expanded.uris.length === 0)
+    throw emptyPlaylistsError("add tracks", expanded.emptyPlaylists);
+  if (expanded.uris.length > MAX_TRACKS_PER_EDIT)
+    throw tooManyTracksError(expanded.uris.length);
+  const unique = [...new Set(expanded.uris)];
+  const found = await client.call((mopidy) =>
+    libraryApi(mopidy).lookup(unique),
+  );
+  const notFound = unique.filter((uri) => (found[uri] ?? []).length === 0);
+  if (notFound.length > 0) {
+    await assertSchemesEnabled(client, notFound);
+    throw new MopidyUnknownUriError(notFound);
+  }
+  const tracks = expanded.uris.flatMap((uri) => found[uri] ?? []);
+  if (tracks.length > MAX_TRACKS_PER_EDIT)
+    throw tooManyTracksError(tracks.length);
+  return tracks;
+}
+
+/** The tracks of the caller's track source (D10, D16). */
+function resolveTrackSource(
+  client: MopidyClient,
+  source: { trackUris: readonly string[] },
+): Promise<TrackModel[]> {
+  return resolveTrackUris(client, source.trackUris);
+}
+
+/** `playlists.save`; a null answer means the backend did not save it (D10). */
+async function savePlaylist(
+  client: MopidyClient,
+  playlist: PlaylistModel,
+): Promise<PlaylistModel> {
+  const saved = await client.call((mopidy) =>
+    playlistsApi(mopidy).save(playlist),
+  );
+  if (saved === null)
+    throw new MopidyUnsupportedError(
+      `save playlist ${JSON.stringify(playlist.uri)}`,
+      "the backend did not save it; it may be read-only, or it failed (see the Mopidy log)",
+      "Check the playlist with playlists_get before retrying.",
+    );
+  return saved;
 }
 
 /** The whole stored playlist; a missing one is explained and thrown (D6). */
@@ -149,4 +225,74 @@ const get = defineTool({
   },
 });
 
-export const playlistsTools: readonly Tool[] = [list, get];
+const addTracks = defineTool({
+  name: "playlists_add_tracks",
+  toolset: "playlists",
+  title: "Add tracks to a stored playlist",
+  description:
+    "Add tracks to a stored playlist without touching its existing tracks, from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks per call. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",
+  inputSchema: z.object({
+    uri: playlistUriInput(),
+    trackUris: urisField(
+      "Up to 100 track, album, stored-playlist or other library URIs to add; each is expanded to its tracks, in order, at most 500 tracks in total. Duplicates are kept.",
+      100,
+    ),
+    position: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "0-based position to insert the tracks at (0 = start); the track there and later ones move down. Omit to append.",
+      ),
+  }),
+  outputSchema: z.object({
+    uri: z.string().describe("Playlist URI."),
+    name: playlistNameOutput,
+    added: z.number().int().min(0).describe("Number of tracks added."),
+    position: z
+      .number()
+      .int()
+      .min(0)
+      .describe("0-based position of the first added track."),
+    trackCount: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Number of tracks in the playlist after the change."),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  handler: async ({ uri, position, ...source }, { client }) => {
+    const tracks = await resolveTrackSource(client, source);
+    const playlist = await lookupPlaylist(client, uri);
+    const count = playlist.tracks.length;
+    const at = position ?? count;
+    if (at > count)
+      throw new MopidyPreconditionError(
+        `add tracks at position ${String(at)} of ${JSON.stringify(uri)}`,
+        `the playlist has ${String(count)} tracks`,
+        `Use a position from 0 to ${String(count)}, or omit position to append.`,
+      );
+    const saved = await savePlaylist(client, {
+      ...playlist,
+      tracks: [
+        ...playlist.tracks.slice(0, at),
+        ...tracks,
+        ...playlist.tracks.slice(at),
+      ],
+    });
+    return {
+      uri: saved.uri,
+      ...nameOf(saved),
+      added: tracks.length,
+      position: at,
+      trackCount: saved.tracks.length,
+    };
+  },
+});
+
+export const playlistsTools: readonly Tool[] = [list, get, addTracks];

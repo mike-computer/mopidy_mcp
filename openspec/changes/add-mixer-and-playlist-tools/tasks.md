@@ -67,7 +67,7 @@ All tests live in `src/tools/playlists.test.ts`.
 
 All tests live in `src/tools/playlists.test.ts`.
 
-- [ ] 4.1 Add the private helpers `resolveTrackSource` and `resolveTrackUris` (calling `expandPlaylistUris` from `src/tools/uri.ts` directly, D10) and `playlists_add_tracks` with `trackUris` only, without the write queue yet. Script `core.playlists.lookup`, `core.library.lookup` and `core.playlists.save`. Verify with tests for playlists:
+- [x] 4.1 Add the private helpers `resolveTrackSource` and `resolveTrackUris` (calling `expandPlaylistUris` from `src/tools/uri.ts` directly, D10) and `playlists_add_tracks` with `trackUris` only, without the write queue yet. Script `core.playlists.lookup`, `core.library.lookup` and `core.playlists.save`. Verify with tests for playlists:
   - "Append tracks to a playlist" (the saved `tracks` start with the looked-up A and B objects, deep-equal to what `lookup` returned, `__model__` included)
   - "Insert tracks at a position"
   - "Album URI adds all its tracks"

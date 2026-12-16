@@ -1752,5 +1752,89 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "playlists_add_tracks",
+    "title": "Add tracks to a stored playlist",
+    "description": "Add tracks to a stored playlist without touching its existing tracks, from trackUris (up to 100 track, album or stored-playlist URIs, each expanded to its tracks), at most 500 tracks per call. Appends by default; position inserts at that 0-based index. Nothing is saved if any URI resolves to nothing. Works only for playlists from playlists_list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "trackUris": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Up to 100 track, album, stored-playlist or other library URIs to add; each is expanded to its tracks, in order, at most 500 tracks in total. Duplicates are kept."
+        },
+        "position": {
+          "description": "0-based position to insert the tracks at (0 = start); the track there and later ones move down. Omit to append.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uri",
+        "trackUris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks added."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "0-based position of the first added track."
+        },
+        "trackCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of tracks in the playlist after the change."
+        }
+      },
+      "required": [
+        "uri",
+        "added",
+        "position",
+        "trackCount"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
   }
 ]
