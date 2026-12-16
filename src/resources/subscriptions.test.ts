@@ -114,13 +114,26 @@ describe("2025-era stdio subscriptions", () => {
     await client.subscribeResource({ uri: MIXER });
     const send = vi.spyOn(server.server, "sendResourceUpdated");
     await client.close();
+    const connected = vi.spyOn(server, "isConnected");
     stderr.mockClear();
 
     fake.emitEvent("volume_changed", { volume: 40 });
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(send).not.toHaveBeenCalled();
+    // The listener was detached on close, so it is not even consulted.
+    expect(connected).not.toHaveBeenCalled();
     expect(stderr).not.toHaveBeenCalled();
+  });
+
+  it("subscribes by the normalised URI, like a resource read", async () => {
+    const { client, updates } = await setup();
+    await client.subscribeResource({ uri: "MOPIDY://mixer" });
+
+    fake.emitEvent("volume_changed", { volume: 40 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(updates.map((update) => update.uri)).toEqual([MIXER]);
   });
 });
 

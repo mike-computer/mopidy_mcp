@@ -17,9 +17,12 @@ export function attachStdioSubscriptions(
 ): void {
   const known = new Set(uris);
   const subscribed = new Set<string>();
+  // Normalised the way the SDK looks up a resource read, so a URI that
+  // reads also subscribes (e.g. MOPIDY://mixer is mopidy://mixer).
   const checked = (uri: string): string => {
-    if (!known.has(uri)) throw new ResourceNotFoundError(uri);
-    return uri;
+    const normalised = URL.canParse(uri) ? new URL(uri).toString() : uri;
+    if (!known.has(normalised)) throw new ResourceNotFoundError(uri);
+    return normalised;
   };
 
   server.server.setRequestHandler("resources/subscribe", (request) => {
