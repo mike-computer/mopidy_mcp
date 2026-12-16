@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../src/config.js";
+import { ALL_TOOLS } from "../src/server.js";
 
 const read = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -39,5 +40,21 @@ describe("configuration docs", () => {
       .filter((key): key is string => key !== undefined)
       .sort();
     expect(keys).toEqual(expectedEnv);
+  });
+  it("README tools table lists exactly the registered tools with toolset and read-only flag", () => {
+    const section =
+      read("README.md").split("## Tools")[1]?.split("\n## ")[0] ?? "";
+    const rows = section
+      .split("\n")
+      .filter((line) => /^\|\s*`[a-z_]+`/.test(line))
+      .map((row) =>
+        row.split("|").map((cell) => cell.trim().replaceAll("`", "")),
+      )
+      .map((cells) => `${cells[1] ?? ""} ${cells[2] ?? ""} ${cells[3] ?? ""}`);
+    const expected = ALL_TOOLS.map(
+      (tool) =>
+        `${tool.name} ${tool.toolset} ${tool.annotations.readOnlyHint ? "yes" : "no"}`,
+    );
+    expect(rows.sort()).toEqual(expected.sort());
   });
 });
