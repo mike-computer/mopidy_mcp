@@ -1565,7 +1565,7 @@
               },
               "type": {
                 "type": "string",
-                "description": "Entry type: directory (browse it further), track, album, artist or playlist (pass to library_lookup)."
+                "description": "Always \"playlist\"; pass uri to playlists_get."
               }
             },
             "required": [

@@ -107,7 +107,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "No backend stores playlists"
   - "Backend declines to create"
 
-  Add one more test for M20: create succeeds, save answers null; the message names the created URI and `playlists_delete`.
+  Add tests for M20: create succeeds, then the save answers null, times out, or is rejected; the message names the created URI and `playlists_delete` (and keeps "may still have been applied" for the timeout). Add a test that the duplicate-name check matches a name in another Unicode normalization form, and one that `playlists_list`'s `type` description points to `playlists_get`, not `library_lookup` (review fixes).
 - [x] 5.2 Add `fromTracklist` to `playlists_create` and `playlists_add_tracks` through the private `readTracklistTracks` (D16), using `tracklistApi` `getLength` and `slice`. Script `core.tracklist.get_length` and `core.tracklist.slice`. Verify with tests for playlists:
   - "Save the tracklist as a new playlist" (`core.tracklist.slice` sent with `{ start: 0, end: 501 }`; saved tracks are the `track` fields of the slice; no `core.library.lookup`)
   - "Append the tracklist to a playlist"

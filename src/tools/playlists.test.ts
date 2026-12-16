@@ -111,6 +111,21 @@ describe("playlists_list", () => {
     });
   });
 
+  it("describes list entries as stored playlists for playlists_get, not library_lookup", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    const schema = tools.find((tool) => tool.name === "playlists_list")
+      ?.outputSchema as {
+      properties: {
+        items: { items: { properties: { type: { description: string } } } };
+      };
+    };
+    const description =
+      schema.properties.items.items.properties.type.description;
+    expect(description).toContain("playlists_get");
+    expect(description).not.toContain("library_lookup");
+  });
+
   it("List playlists while Mopidy is offline", async () => {
     const client = await setup();
     fake.goOffline();
@@ -772,6 +787,18 @@ describe("playlists_create", () => {
     expect(callsOf("core.playlists.create")).toEqual([]);
   });
 
+  it("Create refuses an existing name in another Unicode normalization form", async () => {
+    const client = await setup();
+    // "Café" stored decomposed (NFD: e + combining acute), asked for composed.
+    scriptCreate([ref(ROAD_TRIP, "Cafe\u0301", "playlist")]);
+    const result = await call(client, "playlists_create", {
+      name: "caf\u00e9",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`"${ROAD_TRIP}"`);
+    expect(callsOf("core.playlists.create")).toEqual([]);
+  });
+
   it("checks names only within the chosen uriScheme", async () => {
     const client = await setup();
     fake.playlistUriSchemes = ["m3u", "spotify"];
@@ -826,6 +853,47 @@ describe("playlists_create", () => {
     });
     expect(result.isError).toBe(true);
     expect(result.text).toContain('"m3u:Mix.m3u8"');
+    expect(result.text).toContain("playlists_add_tracks");
+    expect(result.text).toContain("playlists_delete");
+  });
+
+  it("names the created playlist when saving its tracks times out", async () => {
+    const client = await setup([], { callTimeoutMs: 1000 });
+    scriptCreate();
+    fake.respond(
+      "core.playlists.save",
+      () => new Promise<never>(() => undefined),
+    );
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    vi.useFakeTimers();
+    const pending = call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: [TONE_440],
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"m3u:Mix.m3u8" was created');
+    expect(result.text).toContain("may still have been applied");
+    expect(result.text).toContain("playlists_add_tracks");
+    expect(result.text).toContain("playlists_delete");
+  });
+
+  it("names the created playlist when Mopidy rejects saving its tracks", async () => {
+    const client = await setup();
+    scriptCreate();
+    fake.failOn("core.playlists.save", "Application error", {
+      type: "ValueError",
+      message: "bad track",
+    });
+    scriptLibrary({ [TONE_440]: [full(TONE_440)] });
+    const result = await call(client, "playlists_create", {
+      name: "Mix",
+      trackUris: [TONE_440],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"m3u:Mix.m3u8" was created');
+    expect(result.text).toContain("Mopidy rejected the request");
     expect(result.text).toContain("playlists_add_tracks");
     expect(result.text).toContain("playlists_delete");
   });

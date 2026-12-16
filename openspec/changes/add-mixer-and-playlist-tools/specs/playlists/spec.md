@@ -176,7 +176,7 @@ With `fromTracklist: true`, `playlists_create` and `playlists_add_tracks` SHALL 
 - **THEN** the result has `isError: true`, names `file:///music/missing.wav`, and Mopidy is not asked to create a playlist
 
 ### Requirement: Create refuses unsafe targets
-`playlists_create` SHALL NOT ask Mopidy to create a playlist when a playlist with the same name, compared case-insensitively after trimming, already exists in the target backend (any backend when `uriScheme` is omitted), when `uriScheme` is not a playlist URI scheme, or when no backend stores playlists. Each case SHALL be an `isError` result naming the next step.
+`playlists_create` SHALL NOT ask Mopidy to create a playlist when a playlist with the same name, compared case-insensitively after trimming and Unicode NFC normalization, already exists in the target backend (any backend when `uriScheme` is omitted), when `uriScheme` is not a playlist URI scheme, or when no backend stores playlists. Each case SHALL be an `isError` result naming the next step.
 
 #### Scenario: Create refuses an existing name
 - **GIVEN** the playlist `m3u:Road%20trip.m3u8` named `Road trip` exists

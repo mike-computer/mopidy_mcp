@@ -6,7 +6,7 @@ Motivation is in proposal.md (Why). Behaviour is in `specs/mixer`, `specs/playli
 
 This change builds on two others and reuses their shared code by name; see D14 and "Reuse of shared code" below.
 - **`add-library-tools`** (merged; design in `openspec/changes/archive/2026-12-16-add-library-tools/design.md`). Its "Shared conventions for later capabilities" are written "library S1"-"library S7" here, and its decisions "library D6", "library D8".
-- **`add-tracklist-tools`** (approved, must merge first; its design D10 is final). It creates `MopidyPreconditionError` and its `server-runtime` requirement, the error builders (`emptyTracklistError`, `emptyPlaylistsError`, ...) and `quoteItems`, the façades `src/mopidy/tracklist.ts` and `src/mopidy/playlists.ts`, `PlaylistModel`, the fake's `tracklist` / `playback` / `playlists` objects with `fake.failOn` and `fake.playlistUriSchemes`, and `expandPlaylistUris` in `src/tools/uri.ts`. This document writes its decisions as "tracklist D10" and so on.
+- **`add-tracklist-tools`** (merged; design in `openspec/changes/archive/2026-12-16-add-tracklist-tools/design.md`). It creates `MopidyPreconditionError` and its `server-runtime` requirement, the error builders (`emptyTracklistError`, `emptyPlaylistsError`, ...) and `quoteItems`, the façades `src/mopidy/tracklist.ts` and `src/mopidy/playlists.ts`, `PlaylistModel`, the fake's `tracklist` / `playback` / `playlists` objects with `fake.failOn` and `fake.playlistUriSchemes`, and `expandPlaylistUris` in `src/tools/uri.ts`. This document writes its decisions as "tracklist D10" and so on.
 - From `add-server-bootstrap`: `MopidyClient.call(fn)` (bounded wait, per-call timeout, error mapping), `MopidyClient.isOnline()` and `.url`, `defineTool` / `registerTools` in `src/tools/registry.ts` (maps every `MopidyError` subclass through `toErrorResult()`), and `ALL_TOOLS` in `src/server.ts`.
 
 ### Evidence from the dev server (Mopidy 4.0.5, Mopidy-YouTube 4.0.4)
@@ -115,7 +115,7 @@ Observed with real calls. Every probe restored the volume to its original 100 an
 | `playlists.refresh` | not exposed: see D8 |
 | `library.lookup` | used internally to resolve `trackUris` (via `libraryApi(mopidy).lookup`, library S2); exposed by `add-library-tools` |
 | `core.get_uri_schemes` | used internally by `findUnhandledUris` / `assertSchemesEnabled` (library S5) |
-| `tracklist.get_length`, `tracklist.slice` | used internally by `fromTracklist` (D16) through `tracklistApi`; exposed by `add-tracklist-tools` |
+| `tracklist.get_length`, `tracklist.slice` | used internally by `fromTracklist` (D16) through `tracklistApi`; exposed to agents via `tracklist_list` (from `add-tracklist-tools`) |
 
 | Tool | Toolset | readOnly / destructive / idempotent |
 |---|---|---|
@@ -172,6 +172,7 @@ Observed with real calls. Every probe restored the volume to its original 100 an
 - **Input**: `limit` (default 50, max 200), `offset` via `pageInput` (library S4).
 - **Calls**: `asList()` and `getUriSchemes()` (playlists façade) as two concurrent `client.call`s.
 - **Output**: `{ items: Ref[] (formatRef, library S3), total, nextOffset, uriSchemes: string[] }`, in Mopidy's order (m3u sorts by name). `formatRef` keeps `type: "playlist"` for consistency with `library_browse`.
+  - The output schema overrides `type`'s description with `Always "playlist"; pass uri to playlists_get.` The shared `refOutput` text says playlist refs go to `library_lookup`. That holds for `library_browse` results, but `library.lookup` returns `[]` for m3u playlist URIs. (Review fix: the first draft reused `refOutput` unchanged.)
 - **Description** (draft): "List the stored playlists of every backend that stores them, with uri and name, paginated. uriSchemes lists the URI schemes of those backends; pass one as uriScheme to playlists_create. Use playlists_get for a playlist's tracks. Playlists of backends that do not store playlists (for example YouTube playlists found by library_search) are not listed; use library_lookup for those."
 
 ### D5. `playlists_get`
@@ -224,11 +225,12 @@ A private helper in `src/tools/playlists.ts`, `explainMissingPlaylist(client, ur
         - reason `` `the ${uriScheme} backend does not store playlists (playlist URI schemes: ${list})` ``
         - next step `Use one of these schemes as uriScheme, or omit it.`
         - This prevents Mopidy's silent fallback (Hazard 2).
-     4. Duplicate name: when an `asList` entry has the same name, compared case-insensitively after trimming, throw `MopidyPreconditionError` (from `add-tracklist-tools`, D14). Only entries whose `uriScheme(ref.uri)` equals `uriScheme` count when it is given; every entry counts when it is omitted, since Mopidy's choice of backend is not known in advance.
+     4. Duplicate name: when an `asList` entry has the same name, compared after `trim()`, `normalize("NFC")` and `toLowerCase()` on both sides, throw `MopidyPreconditionError` (from `add-tracklist-tools`, D14). Only entries whose `uriScheme(ref.uri)` equals `uriScheme` count when it is given; every entry counts when it is omitted, since Mopidy's choice of backend is not known in advance.
         - operation `` `create playlist "${name}"` ``
         - reason `` `a playlist with this name already exists: "${existing.uri}"; creating it again would empty it on some backends` ``
         - next step `Use playlists_add_tracks with that URI, or choose another name.`
         - Case-insensitive, because m3u on a case-insensitive file system (macOS, Windows) maps `Mix` and `mix` to one file.
+        - NFC, because the same visible name can arrive composed (`é`) or decomposed (`e` + combining accent), and macOS file systems treat both as one file. (Review fix: the first draft compared without normalizing.)
      5. `create(name, uriScheme)`. The façade omits `uri_scheme` when it is undefined. `null` throws `MopidyUnsupportedError`:
         - operation `` `create playlist "${name}"` ``
         - reason `the backend did not create it; it may not support creating playlists, or it failed (see the Mopidy log)`
@@ -237,6 +239,7 @@ A private helper in `src/tools/playlists.ts`, `explainMissingPlaylist(client, ur
         - operation `` `save the tracks of the new playlist "${created.uri}"` ``
         - reason `the playlist was created empty, but the backend did not save its tracks (see the Mopidy log)`
         - next step `Add them with playlists_add_tracks, or remove the empty playlist with playlists_delete.`
+        - Any `MopidyError` from that save (timeout, JSON-RPC rejection, lost connection, offline) is rethrown as a `MopidyError` whose message is `The playlist "<created.uri>" was created, but saving its tracks failed: <original message> The new playlist may be empty; add the tracks with playlists_add_tracks, or remove it with playlists_delete.` The original message is kept whole, so a timeout still says the save "may still have been applied". (Review fix: the first draft named the created playlist only for a `null` answer.)
 - **Output**: `{ uri, name?, trackCount }` from the saved playlist, or from the created one when there were no tracks.
 - **Why initial tracks here**: "make a playlist of these songs" and "save what's queued" are the main uses. Folding them in saves a call, and resolving first means a typo creates nothing.
 - **Why resolve outside the queue**: resolving can take seconds (YouTube lookups) and only reads. Holding the queue for it would delay every other write (D13).
@@ -425,7 +428,7 @@ Owned by this change (lead decision D-E).
 |---|---|
 | library S1 `src/mopidy/models.ts` | `TrackModel`, `RefModel`, `TlTrackModel`; `PlaylistModel` (added by `add-tracklist-tools`, D14) |
 | library S2 `controller()` and `libraryApi(mopidy).lookup` | the `mixerApi` façade and the `playlistsApi` extensions; resolving `trackUris` (D10) |
-| library S3 `formatTrack` / `trackOutput`, `formatRef` / `refOutput` | playlist tracks (with `position`), playlist list entries |
+| library S3 `formatTrack` / `trackOutput`, `formatRef` / `refOutput` | playlist tracks (with `position`), playlist list entries (with their own `type` description, D4) |
 | library S4 `pageInput` / `pageOutput` / `paginate` (50 / 200) | `playlists_list`, `playlists_get` |
 | library S5 `uriField`, `urisField`, `uriScheme`, `findUnhandledUris`, `assertSchemesEnabled` | every URI input; D6; D10 unknown track URIs; D7 duplicate check by scheme |
 | library S6 `MopidyUnknownUriError`, `MopidyUnsupportedError` | not found / no backend; mixer unavailable, foreign backend, backend declined (D14 adds the next step) |
@@ -460,7 +463,7 @@ Each row names the tests that cover it.
 | M17 | Offset past the end, `position` past the end | `playlists_list` / `playlists_get`: empty page, `nextOffset: null`. `playlists_add_tracks`: `MopidyPreconditionError` stating the track count. `playlists_remove_tracks`: the same, nothing saved. Tests: "Position beyond the end is rejected", "Position past the end is rejected" |
 | M18 | Stale positions in remove | `MopidyPreconditionError` naming the position and both URIs, suggesting `playlists_get`; nothing saved. Test: "Stale position is rejected" |
 | M19 | Mixer not ready (software mixer before audio starts) | `mixer_get_state` returns nulls; `mixer_set_state` gives the M9 error. A retry after startup works |
-| M20 | A later step fails after an earlier write | Mixer: with `mute: true`, mute set then the volume fails: the error is returned and Mopidy stays muted; with `mute: false`, volume set then unmute fails: the volume stays changed. Create with tracks: created, then save fails: the error names the created URI and offers `playlists_add_tracks` or `playlists_delete` (test in task 5.1) |
+| M20 | A later step fails after an earlier write | Mixer: with `mute: true`, mute set then the volume fails: the error is returned and Mopidy stays muted; with `mute: false`, volume set then unmute fails: the volume stays changed. Create with tracks: created, then save answers null, times out, is rejected or loses the connection: the error names the created URI, keeps the original error's wording ("may still have been applied" for a timeout) and offers `playlists_add_tracks` or `playlists_delete` (tests in task 5.1) |
 | M21 | The scheme-check request fails (D6, D10) | Its own typed error (offline, timeout, connection lost) is returned instead (library L16). Test in task 3.2 |
 | M22 | Malformed model sent to `save` | Prevented by the façade types (`PlaylistModel`, `TrackModel[]` from `lookup` or the tracklist). The dev server answered `Ref` tracks with HTTP 500, which over WebSocket would surface as a timeout (M3) |
 

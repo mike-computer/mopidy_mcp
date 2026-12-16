@@ -6,6 +6,7 @@ import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyPlaylistsError,
   emptyTracklistError,
+  MopidyError,
   MopidyOfflineError,
   MopidyPreconditionError,
   MopidyUnknownUriError,
@@ -60,6 +61,35 @@ const playlistNameOutput = z
   .string()
   .optional()
   .describe("Playlist name; absent when the backend has none.");
+
+/**
+ * A playlist list entry. `type` is described here, not by the shared
+ * refOutput, because library_lookup finds nothing for stored playlists (D4).
+ */
+const playlistRefOutput = refOutput.extend({
+  type: z.string().describe('Always "playlist"; pass uri to playlists_get.'),
+});
+
+/**
+ * Saving the initial tracks of a just-created playlist failed with a typed
+ * Mopidy error (timeout, rejection, lost connection, offline). Keeps that
+ * error's wording, including "may still have been applied", and adds the
+ * created URI and how to finish or undo it (D7 step 6).
+ */
+class CreatedPlaylistSaveError extends MopidyError {
+  override name = "CreatedPlaylistSaveError";
+  constructor(uri: string, cause: MopidyError) {
+    super(
+      `The playlist ${JSON.stringify(uri)} was created, but saving its tracks failed: ${cause.message} The new playlist may be empty; add the tracks with playlists_add_tracks, or remove it with playlists_delete.`,
+      { cause },
+    );
+  }
+}
+
+/** Name key of the duplicate-name check: trimmed, NFC, lower case (D7). */
+function nameKey(name: string): string {
+  return name.trim().normalize("NFC").toLowerCase();
+}
 
 /** `{ name }` when the playlist has a name, else nothing. */
 function nameOf(playlist: PlaylistModel): { name?: string } {
@@ -248,7 +278,7 @@ const list = defineTool({
   inputSchema: z.object({ ...pageInput(PAGE) }),
   outputSchema: z.object({
     items: z
-      .array(refOutput)
+      .array(playlistRefOutput)
       .describe("Stored playlists on this page, in Mopidy's order."),
     ...pageOutput,
     uriSchemes: z
@@ -471,11 +501,12 @@ const create = defineTool({
           `the ${scheme} backend does not store playlists (playlist URI schemes: ${schemes.join(", ")})`,
           "Use one of these schemes as uriScheme, or omit it.",
         );
-      const key = name.toLowerCase();
+      const key = nameKey(name);
       const duplicate = existing.find(
         (ref) =>
           (scheme === undefined || uriScheme(ref.uri) === scheme) &&
-          ref.name?.trim().toLowerCase() === key,
+          ref.name !== null &&
+          nameKey(ref.name) === key,
       );
       if (duplicate !== undefined)
         throw new MopidyPreconditionError(
@@ -494,9 +525,13 @@ const create = defineTool({
         );
       let result = created;
       if (tracks !== undefined) {
-        const saved = await client.call((mopidy) =>
-          playlistsApi(mopidy).save({ ...created, tracks }),
-        );
+        const saved = await client
+          .call((mopidy) => playlistsApi(mopidy).save({ ...created, tracks }))
+          .catch((error: unknown) => {
+            if (error instanceof MopidyError)
+              throw new CreatedPlaylistSaveError(created.uri, error);
+            throw error;
+          });
         if (saved === null)
           throw new MopidyUnsupportedError(
             `save the tracks of the new playlist ${JSON.stringify(created.uri)}`,
