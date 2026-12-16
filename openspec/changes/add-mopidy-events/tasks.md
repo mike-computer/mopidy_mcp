@@ -86,7 +86,7 @@ All tests live in `src/resources/updates.test.ts`. A listener registered with `u
 
 ## 5. Delivery per transport and era
 
-- [ ] 5.1 Add `src/resources/subscriptions.ts` (`attachStdioSubscriptions`) and call it from `createServer` (design D7 steps 3-5). Add `test/helpers/resource-updates.ts` with `collectUpdates(client)`. Verify in new `src/resources/subscriptions.test.ts`. It uses `connectClient(createServer({ client, config, resourceUpdates }))`, which is a 2025-era client on the default stdio config. Tests for state-resources:
+- [x] 5.1 Add `src/resources/subscriptions.ts` (`attachStdioSubscriptions`) and call it from `createServer` (design D7 steps 3-5). Add `test/helpers/resource-updates.ts` with `collectUpdates(client)`. Verify in new `src/resources/subscriptions.test.ts`. It uses `connectClient(createServer({ client, config, resourceUpdates }))`, which is a 2025-era client on the default stdio config. Tests for state-resources:
   - "Subscribed stdio client receives updates": also assert `getServerCapabilities().resources.subscribe === true`
   - "Unsubscribed resource is not notified"
   - "Subscribing to an unknown resource fails"
