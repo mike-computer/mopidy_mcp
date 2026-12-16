@@ -108,7 +108,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - server-runtime "Precondition failure message names the operation, the reason and a next step" (the empty-tracklist case through the tool, exact text)
   - "Stale expected version stops a shuffle"
   - "Shuffle description points to random mode"
-- [ ] 3.5 Add `tracklist_set_options` (D9). Verify with tests for:
+- [x] 3.5 Add `tracklist_set_options` (D9). Verify with tests for:
   - "Set repeat and single to repeat the current track" (assert only `set_repeat` and `set_single` among the setters in `calls`)
   - "Setting an option to its current value sends nothing" (assert no `core.tracklist.set_random`)
   - "Set options without any option" (assert `calls` is empty)

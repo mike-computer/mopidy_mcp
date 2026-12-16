@@ -14,7 +14,11 @@ import {
   tracklistFullError,
 } from "../mopidy/errors.js";
 import { playbackApi } from "../mopidy/playback.js";
-import { tracklistApi, type TracklistCriteria } from "../mopidy/tracklist.js";
+import {
+  tracklistApi,
+  type TracklistCriteria,
+  type TracklistOptions,
+} from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
 import { pageInput, pageNextOffset, pageOutput } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
@@ -533,6 +537,79 @@ const shuffle = defineTool({
   },
 });
 
+const OPTION_NAMES = ["random", "repeat", "single", "consume"] as const;
+
+const setOptions = defineTool({
+  name: "tracklist_set_options",
+  toolset: "tracklist",
+  title: "Set tracklist options",
+  description:
+    "Set the Mopidy tracklist playback options. Give only the options to change: random (play in random order), repeat (start over at the end), single (stop after the current track; repeat + single repeats the current track), consume (remove each track from the tracklist once played). Returns all four options and which ones changed. tracklist_list shows the current options.",
+  inputSchema: z
+    .object({
+      random: z
+        .boolean()
+        .optional()
+        .describe(
+          "Play the tracklist in random order (without reordering it).",
+        ),
+      repeat: z
+        .boolean()
+        .optional()
+        .describe(
+          "Start over after the last track; with single, repeat the current track.",
+        ),
+      single: z
+        .boolean()
+        .optional()
+        .describe(
+          "Stop after the current track; with repeat, repeat the current track.",
+        ),
+      consume: z
+        .boolean()
+        .optional()
+        .describe("Remove each track from the tracklist once it has played."),
+    })
+    .describe("Provide at least one of random, repeat, single, consume.")
+    .refine(
+      (input) => OPTION_NAMES.some((name) => input[name] !== undefined),
+      "Provide at least one of random, repeat, single, consume.",
+    ),
+  outputSchema: optionsOutput.extend({
+    changed: z
+      .array(z.enum(OPTION_NAMES))
+      .describe(
+        "Options this call changed; options that already had the requested value are not sent to Mopidy.",
+      ),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+  },
+  handler: async (input, { client }) => {
+    const current = await client.call((mopidy) =>
+      tracklistApi(mopidy).getOptions(),
+    );
+    // Only differing options are sent: set_random(true) re-shuffles Mopidy's
+    // random order even when random is already on (design.md R12, D9).
+    const changed = OPTION_NAMES.filter(
+      (name) => input[name] !== undefined && input[name] !== current[name],
+    );
+    const next: TracklistOptions = { ...current };
+    for (const name of changed) next[name] = !current[name];
+    if (changed.length > 0)
+      await client.call((mopidy) =>
+        Promise.all(
+          changed.map((name) =>
+            tracklistApi(mopidy).setOption(name, next[name]),
+          ),
+        ),
+      );
+    return { ...next, changed };
+  },
+});
+
 export const tracklistTools: readonly Tool[] = [
   list,
   add,
@@ -540,4 +617,5 @@ export const tracklistTools: readonly Tool[] = [
   clear,
   move,
   shuffle,
+  setOptions,
 ];

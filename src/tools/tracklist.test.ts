@@ -1013,3 +1013,69 @@ describe("tracklist_shuffle", () => {
     );
   });
 });
+
+describe("tracklist_set_options", () => {
+  function scriptOptions(options: typeof OPTIONS_OFF): void {
+    for (const [name, value] of Object.entries(options)) {
+      fake.respond(`core.tracklist.get_${name}`, value);
+      fake.respond(`core.tracklist.set_${name}`, null);
+    }
+  }
+
+  const setters = () =>
+    fake.calls.filter((c) => c.method.startsWith("core.tracklist.set_"));
+
+  it("Set repeat and single to repeat the current track", async () => {
+    const client = await setup();
+    scriptOptions(OPTIONS_OFF);
+    const result = await call(client, "tracklist_set_options", {
+      repeat: true,
+      single: true,
+    });
+    expect(result.isError).toBeFalsy();
+    expect(setters()).toEqual([
+      { method: "core.tracklist.set_repeat", params: { value: true } },
+      { method: "core.tracklist.set_single", params: { value: true } },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      random: false,
+      repeat: true,
+      single: true,
+      consume: false,
+      changed: ["repeat", "single"],
+    });
+  });
+
+  it("Setting an option to its current value sends nothing", async () => {
+    const client = await setup();
+    scriptOptions({ ...OPTIONS_OFF, random: true });
+    const result = await call(client, "tracklist_set_options", {
+      random: true,
+    });
+    expect(methods()).not.toContain("core.tracklist.set_random");
+    expect(setters()).toEqual([]);
+    expect(result.structuredContent).toMatchObject({
+      random: true,
+      changed: [],
+    });
+  });
+
+  it("Set options without any option", async () => {
+    const client = await setup();
+    const result = await call(client, "tracklist_set_options");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "Provide at least one of random, repeat, single, consume.",
+    );
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Options description explains each mode", async () => {
+    const client = await setup();
+    const description = await descriptionOf(client, "tracklist_set_options");
+    expect(description).toContain(
+      "consume (remove each track from the tracklist once played)",
+    );
+    expect(description).toContain("repeat + single repeats the current track");
+  });
+});

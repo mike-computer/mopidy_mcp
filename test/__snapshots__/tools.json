@@ -1337,5 +1337,81 @@
       "destructiveHint": true,
       "idempotentHint": false
     }
+  },
+  {
+    "name": "tracklist_set_options",
+    "title": "Set tracklist options",
+    "description": "Set the Mopidy tracklist playback options. Give only the options to change: random (play in random order), repeat (start over at the end), single (stop after the current track; repeat + single repeats the current track), consume (remove each track from the tracklist once played). Returns all four options and which ones changed. tracklist_list shows the current options.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "random": {
+          "description": "Play the tracklist in random order (without reordering it).",
+          "type": "boolean"
+        },
+        "repeat": {
+          "description": "Start over after the last track; with single, repeat the current track.",
+          "type": "boolean"
+        },
+        "single": {
+          "description": "Stop after the current track; with repeat, repeat the current track.",
+          "type": "boolean"
+        },
+        "consume": {
+          "description": "Remove each track from the tracklist once it has played.",
+          "type": "boolean"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Provide at least one of random, repeat, single, consume."
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "random": {
+          "type": "boolean",
+          "description": "Play in random order."
+        },
+        "repeat": {
+          "type": "boolean",
+          "description": "Start over after the last track."
+        },
+        "single": {
+          "type": "boolean",
+          "description": "Stop (or, with repeat, repeat) after the current track."
+        },
+        "consume": {
+          "type": "boolean",
+          "description": "Remove each track once it has played."
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "random",
+              "repeat",
+              "single",
+              "consume"
+            ]
+          },
+          "description": "Options this call changed; options that already had the requested value are not sent to Mopidy."
+        }
+      },
+      "required": [
+        "random",
+        "repeat",
+        "single",
+        "consume",
+        "changed"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]
