@@ -115,6 +115,8 @@ Flags take precedence over environment variables.
 | `tracklist_set_options` | `tracklist` | no        | Set the random, repeat, single and consume options.                                       |
 | `playback_get_status`   | `playback`  | yes       | State, current track with tlid, position and stream title.                                |
 | `playback_play`         | `playback`  | no        | Play a track by tlid, or resume or start the tracklist; waits for playback to start.      |
+| `playback_pause`        | `playback`  | no        | Pause playback, keeping the position.                                                     |
+| `playback_stop`         | `playback`  | no        | Stop playback; with consume on, Mopidy removes the stopped track.                         |
 
 ## Development
 

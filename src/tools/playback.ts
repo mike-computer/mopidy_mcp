@@ -9,6 +9,7 @@ import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyTracklistError,
   MopidyPreconditionError,
+  MopidyUnsupportedError,
   notInTracklistError,
 } from "../mopidy/errors.js";
 import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
@@ -220,4 +221,59 @@ const play = defineTool({
     tlid === undefined ? playCurrent(client) : playTlid(client, tlid),
 });
 
-export const playbackTools: readonly Tool[] = [getStatus, play];
+/** Hints of pause, stop and seek: repeating gives the same state (D9). */
+const IDEMPOTENT_CONTROL = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+};
+
+const pause = defineTool({
+  name: "playback_pause",
+  toolset: "playback",
+  title: "Pause",
+  description:
+    "Pause playback, keeping the position. Resume with playback_play. Does nothing if already paused; fails if playback is stopped.",
+  inputSchema: z.object({}),
+  outputSchema: playbackStatusOutput,
+  annotations: IDEMPOTENT_CONTROL,
+  handler: async (_input, { client }) => {
+    const state = await client.call((mopidy) => playbackApi(mopidy).getState());
+    // Mopidy would enter a `paused` state, without a track when none is
+    // selected, that only stop leaves (design.md Context).
+    if (state === "stopped")
+      throw new MopidyPreconditionError(
+        "pause",
+        "playback is stopped",
+        "Start playback with playback_play first.",
+      );
+    if (state === "paused") return readStatus(client);
+    await client.call((mopidy) => playbackApi(mopidy).pause());
+    const status = await readStatus(client);
+    // Mopidy keeps the state when the backend's pause fails.
+    if (status.state !== "paused")
+      throw new MopidyUnsupportedError(
+        `pause ${status.track?.uri ?? "the current track"}`,
+        `its backend did not pause it (playback is still ${status.state})`,
+        "Use playback_stop instead.",
+      );
+    return status;
+  },
+});
+
+const stop = defineTool({
+  name: "playback_stop",
+  toolset: "playback",
+  title: "Stop",
+  description:
+    "Stop playback. With consume off, the current track stays selected, so playback_play starts it again from the beginning. With consume on (tracklist_set_options), Mopidy removes the stopped track from the tracklist.",
+  inputSchema: z.object({}),
+  outputSchema: playbackStatusOutput,
+  annotations: IDEMPOTENT_CONTROL,
+  handler: async (_input, { client }) => {
+    await client.call((mopidy) => playbackApi(mopidy).stop());
+    return readStatus(client);
+  },
+});
+
+export const playbackTools: readonly Tool[] = [getStatus, play, pause, stop];

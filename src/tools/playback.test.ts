@@ -516,3 +516,106 @@ describe("playback_play with tlid after the wait", () => {
     expect(result.text).toContain("playing with no current track");
   });
 });
+
+describe("playback_pause", () => {
+  it("Pause a playing track", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "playing",
+      tlTrack: tone(2),
+      positionMs: 5000,
+    };
+    scriptServer(server);
+    fake.respond("core.playback.pause", () => {
+      server.state = "paused";
+      return null;
+    });
+    const result = await call(client, "playback_pause");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.pause")).toEqual([
+      { method: "core.playback.pause", params: undefined },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "paused",
+      track: { tlid: 2 },
+    });
+  });
+
+  it("Pause when already paused", async () => {
+    const client = await setup();
+    scriptStatus({ state: "paused", tlTrack: tone(2), positionMs: 5000 });
+    const result = await call(client, "playback_pause");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.pause")).toEqual([]);
+    expect(result.structuredContent).toMatchObject({ state: "paused" });
+  });
+
+  it("Pause when stopped", async () => {
+    const client = await setup();
+    scriptStatus({ state: "stopped", tlTrack: tone(2) });
+    const result = await call(client, "playback_pause");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot pause: playback is stopped. Start playback with playback_play first.",
+    );
+    expect(callsOf("core.playback.pause")).toEqual([]);
+  });
+
+  it("Backend does not pause", async () => {
+    const client = await setup();
+    scriptStatus({ state: "playing", tlTrack: tone(2), positionMs: 5000 });
+    fake.respond("core.playback.pause", null);
+    const result = await call(client, "playback_pause");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `Mopidy cannot pause ${TONE_440}: its backend did not pause it (playback is still playing). Use playback_stop instead.`,
+    );
+  });
+});
+
+describe("playback_stop", () => {
+  it("Stop keeps the current track selected", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "playing",
+      tlTrack: tone(6),
+      positionMs: 5000,
+    };
+    scriptServer(server);
+    fake.respond("core.playback.stop", () => {
+      Object.assign(server, { state: "stopped", positionMs: 0 });
+      return null;
+    });
+    const result = await call(client, "playback_stop");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.stop")).toEqual([
+      { method: "core.playback.stop", params: undefined },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "stopped",
+      positionMs: 0,
+      track: { tlid: 6 },
+    });
+  });
+
+  it("Stop in consume mode removes the stopped track", async () => {
+    const client = await setup();
+    const server: Server = {
+      state: "playing",
+      tlTrack: tone(24),
+      positionMs: 5000,
+    };
+    scriptServer(server);
+    fake.respond("core.playback.stop", () => {
+      Object.assign(server, { state: "stopped", tlTrack: null, positionMs: 0 });
+      return null;
+    });
+    const result = await call(client, "playback_stop");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.stop")).toHaveLength(1);
+    expect(result.structuredContent).toStrictEqual({
+      state: "stopped",
+      positionMs: 0,
+    });
+  });
+});

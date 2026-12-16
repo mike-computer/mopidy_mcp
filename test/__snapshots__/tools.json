@@ -1614,5 +1614,199 @@
       "destructiveHint": false,
       "idempotentHint": false
     }
+  },
+  {
+    "name": "playback_pause",
+    "title": "Pause",
+    "description": "Pause playback, keeping the position. Resume with playback_play. Does nothing if already paused; fails if playback is stopped.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "playing",
+            "paused",
+            "stopped"
+          ],
+          "description": "Playback state."
+        },
+        "track": {
+          "description": "The current track: playing, paused, or selected while stopped. tlid identifies it in the tracklist.",
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "description": "Track URI; pass it to other tools as is."
+            },
+            "name": {
+              "description": "Track title.",
+              "type": "string"
+            },
+            "artists": {
+              "description": "Artist names.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "album": {
+              "description": "Album name.",
+              "type": "string"
+            },
+            "durationMs": {
+              "description": "Track length in milliseconds; absent when unknown.",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "date": {
+              "description": "Release date or year.",
+              "type": "string"
+            },
+            "trackNo": {
+              "description": "Track number on its album.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "tlid": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Tracklist ID of this entry in the current tracklist."
+            }
+          },
+          "required": [
+            "uri",
+            "tlid"
+          ],
+          "additionalProperties": false
+        },
+        "positionMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Playback position in the current track, in milliseconds."
+        },
+        "streamTitle": {
+          "description": "Title the stream itself reports, such as the current song on an internet radio station. Absent for ordinary tracks.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "positionMs"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "playback_stop",
+    "title": "Stop",
+    "description": "Stop playback. With consume off, the current track stays selected, so playback_play starts it again from the beginning. With consume on (tracklist_set_options), Mopidy removes the stopped track from the tracklist.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "playing",
+            "paused",
+            "stopped"
+          ],
+          "description": "Playback state."
+        },
+        "track": {
+          "description": "The current track: playing, paused, or selected while stopped. tlid identifies it in the tracklist.",
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "description": "Track URI; pass it to other tools as is."
+            },
+            "name": {
+              "description": "Track title.",
+              "type": "string"
+            },
+            "artists": {
+              "description": "Artist names.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "album": {
+              "description": "Album name.",
+              "type": "string"
+            },
+            "durationMs": {
+              "description": "Track length in milliseconds; absent when unknown.",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "date": {
+              "description": "Release date or year.",
+              "type": "string"
+            },
+            "trackNo": {
+              "description": "Track number on its album.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "tlid": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Tracklist ID of this entry in the current tracklist."
+            }
+          },
+          "required": [
+            "uri",
+            "tlid"
+          ],
+          "additionalProperties": false
+        },
+        "positionMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Playback position in the current track, in milliseconds."
+        },
+        "streamTitle": {
+          "description": "Title the stream itself reports, such as the current song on an internet radio station. Absent for ordinary tracks.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "positionMs"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

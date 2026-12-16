@@ -58,7 +58,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   - "Play that does not start playback": stays `stopped` with tlid 8 selected, timers advanced by 3000 ms; the text contains `tlid 9`, `did not start`, `playback_get_status`, `playback_stop` and `playback_play`
   - "Play of an unplayable track while another track plays": before tlid 24 `playing`; after the command `playing` tlid 24 at 0 throughout; the text contains `tlid 25`, `did not start` and `playback_stop`; exactly one `core.playback.play` in `calls`
   - "Play skips an unplayable track": before tlid 8 `stopped`; after the command `playing` tlid 10; no `isError`
-- [ ] 2.5 Add `playback_pause` and `playback_stop` (D5, errors E4 and U3), with the consume caveat in the stop description (D5 draft). Verify with tests for:
+- [x] 2.5 Add `playback_pause` and `playback_stop` (D5, errors E4 and U3), with the consume caveat in the stop description (D5 draft). Verify with tests for:
   - "Pause a playing track"
   - "Pause when already paused": no `core.playback.pause` in `calls`
   - "Pause when stopped": no pause command
