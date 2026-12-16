@@ -271,6 +271,39 @@ describe("MopidyClient", () => {
       },
     );
 
+    it("a per-call timeoutMs replaces the call timeout for that request only", async () => {
+      const { client, fake } = setup({ callTimeoutMs: 2000 });
+      fake.goOnline();
+      fake.hangNext();
+      const slow = client.call(getVersion, { timeoutMs: 5000 });
+      let settled = false;
+      slow.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(settled).toBe(false);
+      fake.releaseHung();
+      await expect(slow).resolves.toBe(fake.version);
+
+      fake.hangNext();
+      const overridden = client.call(getVersion, { timeoutMs: 5000 });
+      const overriddenAssertion = expect(overridden).rejects.toMatchObject({
+        timeoutMs: 5000,
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      await overriddenAssertion;
+      await expect(overridden).rejects.toBeInstanceOf(MopidyTimeoutError);
+
+      fake.hangNext();
+      const plain = client.call(getVersion);
+      const plainAssertion = expect(plain).rejects.toMatchObject({
+        timeoutMs: 2000,
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      await plainAssertion;
+    });
+
     it("concurrent calls: one times out, the others are unaffected", async () => {
       const { client, fake } = setup({ callTimeoutMs: 2000 });
       fake.goOnline();
