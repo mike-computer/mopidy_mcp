@@ -42,6 +42,7 @@ export class FakeMopidy extends EventEmitter {
   playlistUriSchemes = ["m3u"];
 
   private hangCount = 0;
+  private readonly methodHangs = new Map<string, number>();
   private readonly failures: { message: string; data: unknown }[] = [];
   private readonly methodFailures = new Map<
     string,
@@ -87,6 +88,17 @@ export class FakeMopidy extends EventEmitter {
   /** The next call reaches the server but never gets an answer (until released or offline). */
   hangNext(): void {
     this.hangCount += 1;
+  }
+
+  /**
+   * The next call of `method` only (by its Mopidy name) reaches the server, is
+   * recorded, and gets no answer until `releaseHung` (which delivers the
+   * scripted answer) or `goOffline`. Other methods are answered normally. It
+   * does not script an answer. Checked after `failOn` and `failNext`, before
+   * `hangNext`; offline calls reject with ConnectionError and keep it queued.
+   */
+  hangOn(method: string): void {
+    this.methodHangs.set(method, (this.methodHangs.get(method) ?? 0) + 1);
   }
 
   /**
@@ -136,8 +148,10 @@ export class FakeMopidy extends EventEmitter {
       if (failure.data !== undefined) error.data = failure.data;
       return Promise.reject(error);
     }
-    if (this.hangCount > 0) {
-      this.hangCount -= 1;
+    const methodHangs = this.methodHangs.get(method) ?? 0;
+    if (methodHangs > 0 || this.hangCount > 0) {
+      if (methodHangs > 0) this.methodHangs.set(method, methodHangs - 1);
+      else this.hangCount -= 1;
       return new Promise<T>((resolve, reject) => {
         this.pending.add({
           method,
@@ -211,6 +225,10 @@ export class FakeMopidy extends EventEmitter {
       this.request("core.tracklist.get_single", params),
     getConsume: (params?: unknown) =>
       this.request("core.tracklist.get_consume", params),
+    getNextTlid: (params?: unknown) =>
+      this.request("core.tracklist.get_next_tlid", params),
+    getPreviousTlid: (params?: unknown) =>
+      this.request("core.tracklist.get_previous_tlid", params),
     setRandom: (params?: unknown) =>
       this.request("core.tracklist.set_random", params),
     setRepeat: (params?: unknown) =>
@@ -224,6 +242,24 @@ export class FakeMopidy extends EventEmitter {
   readonly playback = {
     getCurrentTlTrack: (params?: unknown) =>
       this.request("core.playback.get_current_tl_track", params),
+    play: (params?: unknown) => this.request("core.playback.play", params),
+    pause: (params?: unknown) => this.request("core.playback.pause", params),
+    stop: (params?: unknown) => this.request("core.playback.stop", params),
+    next: (params?: unknown) => this.request("core.playback.next", params),
+    previous: (params?: unknown) =>
+      this.request("core.playback.previous", params),
+    seek: (params?: unknown) => this.request("core.playback.seek", params),
+    getState: (params?: unknown) =>
+      this.request("core.playback.get_state", params),
+    getTimePosition: (params?: unknown) =>
+      this.request("core.playback.get_time_position", params),
+    getStreamTitle: (params?: unknown) =>
+      this.request("core.playback.get_stream_title", params),
+  };
+
+  readonly history = {
+    getHistory: (params?: unknown) =>
+      this.request("core.history.get_history", params),
   };
 
   readonly playlists = {

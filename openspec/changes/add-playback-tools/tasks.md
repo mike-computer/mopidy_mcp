@@ -14,12 +14,12 @@ Rules for every task:
 
 ## 1. Groundwork on the shared layer
 
-- [ ] 1.1 Confirm the prerequisites: `add-tracklist-tools` is merged into `main`, and this branch is rebased onto it. Verify that these exist with these names; if any differs, stop and update design.md before continuing:
+- [x] 1.1 Confirm the prerequisites: `add-tracklist-tools` is merged into `main`, and this branch is rebased onto it. Verify that these exist with these names; if any differs, stop and update design.md before continuing:
   - from library S1-S7: `src/mopidy/models.ts`, `controller()` in `src/mopidy/lib.ts`, `formatTlTrack` / `tlTrackOutput` in `src/tools/format.ts`, `pageInput` / `paginate` in `src/tools/pagination.ts`, `MopidyUnsupportedError`, and `respond` / `calls` / `unexpectedCalls` / `releaseHung` on `test/helpers/fake-mopidy.ts`
   - from tracklist D10: `MopidyPreconditionError`, `emptyTracklistError(operation)` and `notInTracklistError(operation, items)` in `src/mopidy/errors.ts`; `tracklistApi` with `getLength()` and `index(tlid?)`; `playbackApi` with `getCurrentTlTrack()` only; the fake's `tracklist` and `playback` objects and `failOn`
   - the `server-runtime` main spec contains "Precondition errors name the operation, the reason and a next step"
   - the tool names `tracklist_add`, `tracklist_list`, `tracklist_remove` and `tracklist_set_options`
-- [ ] 1.2 Extend `test/helpers/fake-mopidy.ts` per design.md "Additions to the shared conventions": add 9 methods to the existing `playback` object, `getNextTlid` / `getPreviousTlid` to the existing `tracklist` object, a new `history` object (`getHistory`), and `hangOn(method)`. Each method routes through `request` under its Mopidy name and records its params. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
+- [x] 1.2 Extend `test/helpers/fake-mopidy.ts` per design.md "Additions to the shared conventions": add 9 methods to the existing `playback` object, `getNextTlid` / `getPreviousTlid` to the existing `tracklist` object, a new `history` object (`getHistory`), and `hangOn(method)`. Each method routes through `request` under its Mopidy name and records its params. Verify with new cases in `test/helpers/fake-mopidy.test.ts`:
   - `fake.playback.seek({ time_position: 1000 })` returns the scripted answer and is recorded in `calls` as `{ method: "core.playback.seek", params: { time_position: 1000 } }`
   - an unscripted `core.history.get_history` lands in `unexpectedCalls`
   - "hangOn hangs only the named method": with `core.playback.get_state` and `core.playback.play` scripted and `hangOn("core.playback.play")`, a `get_state` call is answered, the next `play` call stays pending (`pendingCount` 1) and is recorded in `calls`, `releaseHung` resolves it with the scripted answer, and a second `play` is answered at once
