@@ -41,17 +41,17 @@ The server starts even when Mopidy is down, reconnects automatically, and report
 
 Flags take precedence over environment variables.
 
-| Flag                | Environment variable         | Default                         | Description                                                                                                      |
-| ------------------- | ---------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--mopidy-url`      | `MOPIDY_URL`                 | `ws://localhost:6680/mopidy/ws` | Mopidy WebSocket endpoint (`ws://` or `wss://`).                                                                 |
-| `--transport`       | `MOPIDY_MCP_TRANSPORT`       | `stdio`                         | `stdio` or `http`.                                                                                               |
-| `--host`            | `MOPIDY_MCP_HOST`            | `127.0.0.1`                     | HTTP bind address. Use `0.0.0.0` for LAN access.                                                                 |
-| `--port`            | `MOPIDY_MCP_PORT`            | `3000`                          | HTTP port.                                                                                                       |
-| (env only)          | `MOPIDY_MCP_TOKEN`           | unset                           | Bearer token required on HTTP requests. Unset means open access. Env-only so it never shows up in process lists. |
-| `--allowed-hosts`   | `MOPIDY_MCP_ALLOWED_HOSTS`   | empty                           | Comma-separated host names clients use to reach the server (checked against `Host` and `Origin`).                |
-| `--read-only`       | `MOPIDY_MCP_READ_ONLY`       | `false`                         | Expose only tools that do not change Mopidy state.                                                               |
-| `--toolsets`        | `MOPIDY_MCP_TOOLSETS`        | all                             | Comma-separated subset of `playback, tracklist, library, mixer, playlists, server`. `server` is always enabled.  |
-| `--call-timeout-ms` | `MOPIDY_MCP_CALL_TIMEOUT_MS` | `15000`                         | Fail a Mopidy request that gets no answer within this time.                                                      |
+| Flag                | Environment variable         | Default                         | Description                                                                                                                         |
+| ------------------- | ---------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `--mopidy-url`      | `MOPIDY_URL`                 | `ws://localhost:6680/mopidy/ws` | Mopidy WebSocket endpoint (`ws://` or `wss://`).                                                                                    |
+| `--transport`       | `MOPIDY_MCP_TRANSPORT`       | `stdio`                         | `stdio` or `http`.                                                                                                                  |
+| `--host`            | `MOPIDY_MCP_HOST`            | `127.0.0.1`                     | HTTP bind address. Use `0.0.0.0` for LAN access.                                                                                    |
+| `--port`            | `MOPIDY_MCP_PORT`            | `3000`                          | HTTP port.                                                                                                                          |
+| (env only)          | `MOPIDY_MCP_TOKEN`           | unset                           | Bearer token required on HTTP requests. Unset means open access. Env-only so it never shows up in process lists.                    |
+| `--allowed-hosts`   | `MOPIDY_MCP_ALLOWED_HOSTS`   | empty                           | Comma-separated host names or IPs clients use to reach the server (checked against `Host` and `Origin`; case and port are ignored). |
+| `--read-only`       | `MOPIDY_MCP_READ_ONLY`       | `false`                         | Expose only tools that do not change Mopidy state. `--no-read-only` overrides the env var.                                          |
+| `--toolsets`        | `MOPIDY_MCP_TOOLSETS`        | all                             | Comma-separated subset of `playback, tracklist, library, mixer, playlists, server`. `server` is always enabled.                     |
+| `--call-timeout-ms` | `MOPIDY_MCP_CALL_TIMEOUT_MS` | `15000`                         | Fail a Mopidy request that gets no answer within this time.                                                                         |
 
 ## Security
 

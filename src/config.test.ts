@@ -101,6 +101,36 @@ describe("loadConfig", () => {
     expect(config).toEqual(loadConfig([], {}));
   });
 
+  it("Allowed hosts are normalized", () => {
+    expect(
+      loadConfig(
+        [
+          "--allowed-hosts",
+          "Music.LAN, music.lan:3000, fe80::1, [::1]:8080, 192.168.1.10:3000",
+        ],
+        {},
+      ).allowedHosts,
+    ).toEqual(["music.lan", "[fe80::1]", "[::1]", "192.168.1.10"]);
+  });
+
+  it.each(["http://music.lan", "music.lan/mcp", "user@music.lan", "bad host"])(
+    "Invalid value: malformed allowed host %s",
+    (entry) => {
+      expect(() => loadConfig(["--allowed-hosts", entry], {})).toThrow(
+        "--allowed-hosts / MOPIDY_MCP_ALLOWED_HOSTS",
+      );
+    },
+  );
+
+  it("Flag overrides env: --no-read-only turns off read-only set by env", () => {
+    expect(
+      loadConfig(["--no-read-only"], { MOPIDY_MCP_READ_ONLY: "true" }).readOnly,
+    ).toBe(false);
+    expect(
+      loadConfig(["--read-only"], { MOPIDY_MCP_READ_ONLY: "false" }).readOnly,
+    ).toBe(true);
+  });
+
   it("treats an empty token as unset", () => {
     expect(loadConfig([], { MOPIDY_MCP_TOKEN: "" }).token).toBeUndefined();
   });

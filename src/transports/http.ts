@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
+  type Server,
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,6 +27,8 @@ import type { RunningTransport } from "./stdio.js";
 export interface RunningHttp extends RunningTransport {
   /** The port actually bound (differs from the configured one when it was 0). */
   port: number;
+  /** The underlying Node HTTP server. */
+  server: Server;
 }
 
 type Guard = (req: IncomingMessage, res: ServerResponse) => boolean;
@@ -65,7 +68,8 @@ function bearerGuard(token: string | undefined): Guard {
   }
   const expected = digest(token);
   return (req, res) => {
-    const match = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
+    // RFC 7235: the auth scheme is case-insensitive.
+    const match = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? "");
     if (
       match?.[1] !== undefined &&
       timingSafeEqual(digest(match[1]), expected)
@@ -136,6 +140,11 @@ export async function startHttp(
       resolve();
     });
   });
+  // Errors after listen (e.g. accept() failing with EMFILE) must not crash the
+  // process through an unhandled 'error' event.
+  server.on("error", (error) => {
+    log.error("HTTP server error", error);
+  });
   const { port } = server.address() as AddressInfo;
   log.info(
     `Serving MCP over HTTP at http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${port}/mcp`,
@@ -143,6 +152,7 @@ export async function startHttp(
 
   return {
     port,
+    server,
     close: async () => {
       await mcpHandler.close();
       server.closeAllConnections();

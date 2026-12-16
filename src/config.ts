@@ -53,6 +53,22 @@ const commaList = z.string().transform((value) =>
     .filter((item) => item !== ""),
 );
 
+/**
+ * Normalises an allowed-host entry to the form the SDK's Host/Origin guards
+ * compare against (`new URL(...).hostname`): lowercase, no port, IPv6 in
+ * brackets. Returns undefined for entries that are not a bare host name.
+ */
+function normalizeHost(entry: string): string | undefined {
+  if (/[\s/@]/.test(entry)) return undefined;
+  const bracketed =
+    !entry.startsWith("[") && (entry.match(/:/g) ?? []).length >= 2
+      ? `[${entry}]`
+      : entry;
+  return URL.canParse(`http://${bracketed}`)
+    ? new URL(`http://${bracketed}`).hostname
+    : undefined;
+}
+
 const schema = z.object({
   mopidyUrl: z
     .string()
@@ -78,7 +94,27 @@ const schema = z.object({
     .string()
     .optional()
     .transform((value) => (value === "" ? undefined : value)),
-  allowedHosts: commaList.default([]),
+  allowedHosts: commaList
+    .transform((entries, ctx) => {
+      const hosts = entries.map((entry) => ({
+        entry,
+        host: normalizeHost(entry),
+      }));
+      for (const { entry, host } of hosts) {
+        if (host === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            message: `"${entry}" is not a host name; use names or IPs only, e.g. music.lan,192.168.1.10`,
+          });
+        }
+      }
+      return [
+        ...new Set(
+          hosts.flatMap(({ host }) => (host === undefined ? [] : [host])),
+        ),
+      ];
+    })
+    .default([]),
   readOnly: z
     .union([z.boolean(), z.stringbool({ error: "must be true or false" })])
     .default(false),
@@ -118,6 +154,8 @@ export function loadConfig(
       args: [...argv],
       strict: true,
       allowPositionals: false,
+      // Lets `--no-read-only` override MOPIDY_MCP_READ_ONLY=true.
+      allowNegative: true,
       options: {
         "mopidy-url": { type: "string" },
         transport: { type: "string" },

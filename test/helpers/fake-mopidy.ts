@@ -105,8 +105,21 @@ export class FakeMopidy extends EventEmitter {
     return this.invoke("core.get_uri_schemes", () => [...this.uriSchemes]);
   }
 
+  /** Number of times connect() actually opened a (simulated) WebSocket. */
+  connectCount = 0;
+
   connect(): Promise<void> {
+    this.connectCount += 1;
     return Promise.resolve();
+  }
+
+  /**
+   * mopidy.js schedules `this.connect()` from a backoff timer that close()
+   * cannot cancel (node_modules/mopidy/src/mopidy.js, _reconnect). Simulates
+   * that timer firing.
+   */
+  fireScheduledReconnect(): Promise<void> {
+    return this.connect();
   }
 
   close(): Promise<void> {

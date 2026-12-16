@@ -259,6 +259,22 @@ describe("MopidyClient", () => {
     });
   });
 
+  describe("many concurrent waits (MaxListeners)", () => {
+    it("does not add a listener per waiting call", async () => {
+      const warnings = vi.fn();
+      process.on("warning", warnings);
+      const { client, fake } = setup();
+      const baseline = fake.listenerCount("state:online");
+      const calls = Array.from({ length: 25 }, () => client.call(getVersion));
+      expect(fake.listenerCount("state:online")).toBe(baseline);
+      fake.goOnline();
+      await expect(Promise.all(calls)).resolves.toHaveLength(25);
+      await vi.advanceTimersByTimeAsync(0);
+      process.off("warning", warnings);
+      expect(warnings).not.toHaveBeenCalled();
+    });
+  });
+
   describe("close", () => {
     it("closes mopidy.js and rejects later calls as offline without waiting", async () => {
       const { client, fake } = setup();
@@ -268,6 +284,13 @@ describe("MopidyClient", () => {
       await expect(client.call(getVersion)).rejects.toBeInstanceOf(
         MopidyOfflineError,
       );
+    });
+
+    it("a reconnect already scheduled by mopidy.js does not open a new connection after close", async () => {
+      const { client, fake } = setup();
+      await client.close();
+      await fake.fireScheduledReconnect();
+      expect(fake.connectCount).toBe(0);
     });
 
     it("rejects calls that are waiting for the connection", async () => {

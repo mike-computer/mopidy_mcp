@@ -31,9 +31,9 @@ The server SHALL read its configuration from CLI flags and environment variables
 - **THEN** the setting takes its default value, as if the variable were unset
 
 #### Scenario: Flag overrides env
-- **GIVEN** `MOPIDY_MCP_TRANSPORT=stdio`
-- **WHEN** the server starts with `--transport http`
-- **THEN** it serves over Streamable HTTP
+- **GIVEN** `MOPIDY_MCP_TRANSPORT=stdio` and `MOPIDY_MCP_READ_ONLY=true`
+- **WHEN** the server starts with `--transport http --no-read-only`
+- **THEN** it serves over Streamable HTTP and is not read-only
 
 #### Scenario: Invalid value
 - **WHEN** a value is invalid: a Mopidy URL that is not `ws:`/`wss:`, a port outside 1-65535, an unknown transport, or an unknown toolset name
@@ -100,6 +100,10 @@ The HTTP transport SHALL reject requests with HTTP 403 when:
 - **GIVEN** the server is bound to `0.0.0.0` with allowed hosts `192.168.1.10`
 - **WHEN** a request arrives with `Host: 192.168.1.10:3000`
 - **THEN** the request is processed
+
+#### Scenario: Allowed hosts are normalized
+- **WHEN** allowed hosts are given as `Music.LAN, music.lan:3000, fe80::1`
+- **THEN** they match `Host` headers case-insensitively and regardless of port, as `music.lan` and `[fe80::1]`, and an entry that is not a host name (e.g. `http://music.lan`) is rejected at startup as an invalid value
 
 #### Scenario: Non-loopback bind without allowed hosts
 - **WHEN** the server is bound to a non-loopback address and no allowed hosts are configured

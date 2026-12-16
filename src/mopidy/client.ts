@@ -31,12 +31,19 @@ export class MopidyClient {
   private readonly mopidy: Mopidy;
   private online = false;
   private closed = false;
-  /** Rejecters of calls currently waiting for the connection. */
-  private readonly waiters = new Set<() => void>();
+  /**
+   * Calls currently waiting for the connection. They share the client's single
+   * "state:online" listener instead of adding one each (no MaxListeners warning).
+   */
+  private readonly waiters = new Set<{
+    resolve: () => void;
+    reject: () => void;
+  }>();
 
   private readonly onOnline = (): void => {
     this.online = true;
     log.info(`Connected to Mopidy at ${this.url}`);
+    for (const waiter of this.waiters) waiter.resolve();
   };
 
   private readonly onOffline = (): void => {
@@ -116,12 +123,16 @@ export class MopidyClient {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    for (const reject of this.waiters) reject();
-    this.waiters.clear();
+    for (const waiter of this.waiters) waiter.reject();
     this.mopidy.off("state:online", this.onOnline);
     this.mopidy.off("state:offline", this.onOffline);
     this.mopidy.off("reconnectionPending", this.onReconnectionPending);
     this.online = false;
+    // mopidy.js close() cannot cancel a reconnect timer that is already
+    // scheduled; when it fires it calls connect() and opens a new socket.
+    // Neutralise connect so a closed client never reconnects. (The pending
+    // timer itself may still delay process exit by up to backoffDelayMax.)
+    this.mopidy.connect = () => Promise.resolve();
     await this.mopidy.close();
   }
 
@@ -130,22 +141,22 @@ export class MopidyClient {
       return Promise.reject(new MopidyOfflineError(this.url));
     }
     return new Promise<void>((resolve, reject) => {
-      const done = (): void => {
+      const waiter = {
+        resolve: () => {
+          settle();
+          resolve();
+        },
+        reject: () => {
+          settle();
+          reject(new MopidyOfflineError(this.url));
+        },
+      };
+      const timer = setTimeout(waiter.reject, this.connectWaitMs);
+      const settle = (): void => {
         clearTimeout(timer);
-        this.mopidy.off("state:online", onOnline);
-        this.waiters.delete(fail);
+        this.waiters.delete(waiter);
       };
-      const onOnline = (): void => {
-        done();
-        resolve();
-      };
-      const fail = (): void => {
-        done();
-        reject(new MopidyOfflineError(this.url));
-      };
-      const timer = setTimeout(fail, this.connectWaitMs);
-      this.waiters.add(fail);
-      this.mopidy.on("state:online", onOnline);
+      this.waiters.add(waiter);
     });
   }
 

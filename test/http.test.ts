@@ -153,6 +153,41 @@ describe("Streamable HTTP transport", () => {
     ).toBe(401);
   });
 
+  it("Correct token: the Bearer scheme is case-insensitive", async () => {
+    const { port } = await start([], { MOPIDY_MCP_TOKEN: "s3cret" });
+    expect(
+      (await raw(port, { headers: { authorization: "bearer s3cret" } })).status,
+    ).toBe(200);
+    expect(
+      (await raw(port, { headers: { authorization: "BEARER   s3cret " } }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("LAN access with allowed hosts: entries match regardless of case and port", async () => {
+    const { port } = await start([
+      "--host",
+      "0.0.0.0",
+      "--allowed-hosts",
+      "Music.LAN:3000",
+    ]);
+    expect(
+      (await raw(port, { headers: { host: "music.lan:3000" } })).status,
+    ).toBe(200);
+    expect((await raw(port, { headers: { host: "MUSIC.lan" } })).status).toBe(
+      200,
+    );
+  });
+
+  it("survives a runtime error event on the HTTP server", async () => {
+    const running = await start([]);
+    expect(() =>
+      running.server.emit("error", new Error("EMFILE")),
+    ).not.toThrow();
+    expect(stderr).toMatch(/HTTP server error/);
+    expect((await raw(running.port)).status).toBe(200);
+  });
+
   it("Correct token", async () => {
     const { port } = await start([], { MOPIDY_MCP_TOKEN: "s3cret" });
     expect(
