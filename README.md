@@ -116,6 +116,7 @@ Flags take precedence over environment variables.
 | `mixer_get_state`       | `mixer`     | yes       | Volume (0-100) and mute state; null when Mopidy cannot report them.                       |
 | `mixer_set_state`       | `mixer`     | no        | Set an absolute or relative volume and/or mute; returns the state read back.              |
 | `playlists_list`        | `playlists` | yes       | Stored playlists of every backend, paginated, and the URI schemes that store playlists.   |
+| `playlists_get`         | `playlists` | yes       | Name and tracks of a stored playlist, paginated, each with its position.                  |
 
 ## Development
 

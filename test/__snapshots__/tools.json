@@ -1617,5 +1617,140 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "playlists_get",
+    "title": "Get a stored playlist",
+    "description": "Get a stored playlist's name and tracks, paginated, each with its 0-based position in the playlist. Positions are what playlists_add_tracks and playlists_remove_tracks take. Many backends store only a URI and name per track, so durations and artists may be missing; use library_lookup on a track URI for details.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Playlist URI from playlists_list."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Playlist URI."
+        },
+        "name": {
+          "description": "Playlist name; absent when the backend has none.",
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position in the playlist; pass it to playlists_add_tracks or playlists_remove_tracks."
+              }
+            },
+            "required": [
+              "uri",
+              "position"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Tracks on this page, in playlist order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "uri",
+        "tracks",
+        "total",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]
