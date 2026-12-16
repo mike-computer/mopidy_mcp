@@ -3,45 +3,37 @@ skillsScope: project
 
 context: |
   Product: MCP server letting AI agents control one Mopidy server via mopidy.js.
+  Write every artifact, code comment and commit message in English, whatever language the conversation uses.
   One OpenSpec change per capability (playback, tracklist, library, mixer, playlists, transport); do not bundle capabilities.
   Specs must stay backend-agnostic: Mopidy backends (local, spotify, youtube/yt, ytmusic, soundcloud, ...) are discovered at runtime via URI schemes; note per-backend quirks as scenarios rather than hardcoding backend lists.
   Every MCP tool requirement must state its input schema, read-only/destructive/idempotent nature, and the error result when Mopidy is offline or the URI is unknown.
   Requirements must hold for both stdio and Streamable HTTP transports.
+  Library APIs must be confirmed in the installed node_modules type definitions or source, never from memory; mopidy.js types describe Mopidy 3.0.2, so check Mopidy 4 method shapes with core.describe on the dev server.
+  Prefer what the MCP SDK, mopidy.js, zod or Node already provide over new code or new dependencies.
+  When something is unclear, write [NEEDS CLARIFICATION: question] and ask the user instead of guessing.
   Commit messages follow Conventional Commits (scope = capability, e.g. feat(playback): ...).
 
 rules:
   proposal:
     - State what is out of scope.
+    - Name the existing library APIs (package and installed version) the change relies on, and any new dependency with its current version from `npm view`.
+  specs:
+    - Name every scenario so it can be reused verbatim as a test name.
+  design:
+    - Include a failure-mode table covering at least Mopidy offline, reconnect during a call, call timeout, Mopidy JSON-RPC error, unknown URI, backend not supporting the operation, empty or partial results, and concurrent calls; give each row its expected outcome.
+    - Justify every new abstraction, module or dependency against using the library directly.
   tasks:
     - Include test tasks that use a mocked mopidy.js client; no task may require a live Mopidy server.
+    - Each task names the spec scenarios it satisfies and the test that verifies it; the test is written first and must fail before the implementation.
+    - Keep each task small enough to finish and verify in one session.
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
-
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Work one task at a time; tick its checkbox only after its test passes and `pnpm check` passes.
+      - Do not add features, options, abstractions or dependencies the specs and design do not ask for; propose a change update instead.
+      - If implementation reveals the design or specs are wrong, stop and update the artifacts before continuing.
+      - Report command output as evidence instead of claiming checks passed.
+  archive:
+    guidance:
+      - Archive only after `pnpm check` and `openspec validate --strict` pass and the change has been verified and reviewed.
