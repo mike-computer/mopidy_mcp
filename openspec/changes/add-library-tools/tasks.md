@@ -36,14 +36,14 @@ All tool tests live in `src/tools/library.test.ts` and call the tools through an
 ## 5. Documentation and smoke run
 
 - [x] 5.1 Update `README.md`: the status line, and the Tools table with one row per library tool (toolset `library`, read-only `yes`, one-line description). Verify `pnpm check` passes, including `test/docs.test.ts`.
-- [ ] 5.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without the recorded results. It is not part of `pnpm check`. (Ticking every box switches on `test/spec-coverage.test.ts` for this change, so a skipped smoke run must not hide behind a ticked box.) Run `docker compose -f dev/mopidy/compose.yaml up -d --build`, then `pnpm inspect`, and call:
+- [x] 5.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without the recorded results. It is not part of `pnpm check`. (Ticking every box switches on `test/spec-coverage.test.ts` for this change, so a skipped smoke run must not hide behind a ticked box.) Run `docker compose -f dev/mopidy/compose.yaml up -d --build`, then `pnpm inspect`, and call:
   - `library_browse` without `uri`, then with `file:///music`.
   - `library_search` with `query: "daft punk"` and `uris: ["youtube:"]` (expect `totals` of 15 tracks and 15 albums); the same with `artist: "zzzqqq"` added (expect the same kind of results, L11); `query: "tone"` with `uris: ["file:"]` (expect the unsupported error).
   - `library_lookup` on `file:///music/tone-440.wav` (expect `durationMs`), on a YouTube playlist URI from the search together with `file:///music/tone-440.wav` and `limit: 5` (expect groups and `nextOffset: 5`), on `youtube:video:zzzzzzzzzzz` (expect `{ uri, album: "YouTube Playlist" }`), and on `spotify:track:x` (expect the enabled schemes listed).
   - `library_get_images` on a YouTube video URI, and on `spotify:album:abc` with `file:///music/tone-440.wav` (expect two empty lists, no error).
 
   Record each call and its result in the PR description.
-- [ ] 5.3 Run `openspec validate add-library-tools --strict` and `pnpm check`. Verify both pass, and paste their output into the PR description.
+- [x] 5.3 Run `openspec validate add-library-tools --strict` and `pnpm check`. Verify both pass, and paste their output into the PR description.
 
 ## Workflow follow-up
 
