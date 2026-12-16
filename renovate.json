@@ -21,6 +21,11 @@
       "matchUpdateTypes": ["major"],
       "enabled": false,
       "description": "Pinned to 6.x until typescript-eslint supports TS 7."
+    },
+    {
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25",
+      "description": "Keep Node types on the minimum supported runtime (engines.node >=24) so code cannot use APIs newer than Node 24."
     }
   ]
 }
