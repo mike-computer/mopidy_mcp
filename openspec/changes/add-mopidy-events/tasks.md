@@ -36,7 +36,7 @@ Rules for every task:
 
 ## 3. State resources (read side)
 
-- [ ] 3.1 Add `src/resources/registry.ts` (`defineResource`, `selectResources`, `registerResources`, `StateResource`, `MopidyEventName`, `ResourceDeps`) and `src/resources/state.ts` with `stateResources` holding only `mopidy://mixer` (design D1, D3). In `src/server.ts`, add `ALL_RESOURCES` and the resource part of `createServer` steps 2-4 of design D7, without `attachStdioSubscriptions` yet. Widen the dependency-cruiser rule `tools-are-transport-agnostic` to `^src/(tools|resources)/` (design D12). Create `src/resources/state.test.ts` with the `unexpectedCalls` `afterEach`. Its tests read through `connectClient(createServer(...))` and cover these state-resources scenarios:
+- [x] 3.1 Add `src/resources/registry.ts` (`defineResource`, `selectResources`, `registerResources`, `StateResource`, `MopidyEventName`, `ResourceDeps`) and `src/resources/state.ts` with `stateResources` holding only `mopidy://mixer` (design D1, D3). In `src/server.ts`, add `ALL_RESOURCES` and the resource part of `createServer` steps 2-4 of design D7, without `attachStdioSubscriptions` yet. Widen the dependency-cruiser rule `tools-are-transport-agnostic` to `^src/(tools|resources)/` (design D12). Create `src/resources/state.test.ts` with the `unexpectedCalls` `afterEach`. Its tests read through `connectClient(createServer(...))` and cover these state-resources scenarios:
   - "Mixer resource matches mixer_get_state": assert the content's `uri` and `mimeType` and the parsed text
   - "Mixer resource with unknown state"
   - "Resource read while Mopidy is offline": fake timers past the 5 s wait; assert code -32603 and that `fake.sent` stays empty

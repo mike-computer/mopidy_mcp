@@ -16,9 +16,9 @@ module.exports = {
     {
       name: "tools-are-transport-agnostic",
       comment:
-        "Tool modules must not depend on transports or the Node HTTP package.",
+        "Tool and resource modules must not depend on transports or the Node HTTP package.",
       severity: "error",
-      from: { path: "^src/tools/" },
+      from: { path: "^src/(tools|resources)/" },
       to: {
         path: ["^src/transports/", "node_modules/@modelcontextprotocol/node/"],
       },

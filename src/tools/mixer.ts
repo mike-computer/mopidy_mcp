@@ -6,7 +6,7 @@ import { MopidyUnsupportedError } from "../mopidy/errors.js";
 import { mixerApi } from "../mopidy/mixer.js";
 import { defineTool, type Tool } from "./registry.js";
 
-const mixerStateOutput = z.object({
+export const mixerStateOutput = z.object({
   volume: z
     .number()
     .int()
