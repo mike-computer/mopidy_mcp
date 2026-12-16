@@ -94,7 +94,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "Remove never sends empty criteria" (`tlids: []` and `uris: []`; assert `calls` is empty)
   - "No warning when only this call changed the tracklist"
   - "Remove times out" (`hangNext` before the remove, fake timers past `callTimeoutMs`; assert exactly one `core.tracklist.remove` in `calls`)
-- [ ] 3.2 Add `tracklist_clear` (D6). Verify with tests for "Clear the tracklist", "Clear an empty tracklist" and "Clear description warns that playback stops".
+- [x] 3.2 Add `tracklist_clear` (D6). Verify with tests for "Clear the tracklist", "Clear an empty tracklist" and "Clear description warns that playback stops".
 - [ ] 3.3 Add `tracklist_move` (D7) with the range check, the `toPosition` clamp, `checkExpectedVersion` and the warning from 2.3. Verify with tests for:
   - "Move one entry to the top", "Move a block of entries", "Move to the end of the tracklist", "Move to a position past the end" (assert the exact `core.tracklist.move` params)
   - "Move description explains positions past the end"

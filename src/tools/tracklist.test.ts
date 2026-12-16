@@ -757,3 +757,53 @@ describe("tracklist_remove", () => {
     expect(callsOf("core.tracklist.remove")).toHaveLength(1);
   });
 });
+
+/** The description of a listed tool. */
+async function descriptionOf(client: Client, name: string): Promise<string> {
+  const { tools } = await client.listTools();
+  return tools.find((tool) => tool.name === name)?.description ?? "";
+}
+
+describe("tracklist_clear", () => {
+  it("Clear the tracklist", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 3);
+    fake.respond("core.tracklist.clear", null);
+    scriptVersions(7, 8);
+    const result = await call(client, "tracklist_clear");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.tracklist.clear")).toEqual([
+      { method: "core.tracklist.clear", params: undefined },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      removedCount: 3,
+      version: 8,
+    });
+  });
+
+  it("Clear an empty tracklist", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 0);
+    fake.respond("core.tracklist.clear", null);
+    scriptVersions(7, 8);
+    const result = await call(client, "tracklist_clear");
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ removedCount: 0 });
+  });
+
+  it("reports a concurrent change during a clear", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 3);
+    fake.respond("core.tracklist.clear", null);
+    scriptVersions(7, 9);
+    const result = await call(client, "tracklist_clear");
+    expect(result.structuredContent?.warning).toContain("from 7 to 9");
+  });
+
+  it("Clear description warns that playback stops", async () => {
+    const client = await setup();
+    expect(await descriptionOf(client, "tracklist_clear")).toContain(
+      "This also stops playback.",
+    );
+  });
+});

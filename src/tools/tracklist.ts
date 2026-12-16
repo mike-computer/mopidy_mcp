@@ -358,4 +358,42 @@ const remove = defineTool({
   },
 });
 
-export const tracklistTools: readonly Tool[] = [list, add, remove];
+const clear = defineTool({
+  name: "tracklist_clear",
+  toolset: "tracklist",
+  title: "Clear the tracklist",
+  description:
+    "Remove every entry from the Mopidy tracklist. This also stops playback. Returns how many entries were removed and the new version. To remove only some entries, use tracklist_remove.",
+  inputSchema: z.object({}),
+  outputSchema: z.object({
+    removedCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Entries in the tracklist just before clearing."),
+    version: versionOutput,
+    warning: warningOutput,
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+  },
+  handler: async (_input, { client }) => {
+    const [length, before] = await client.call((mopidy) => {
+      const tracklist = tracklistApi(mopidy);
+      return Promise.all([tracklist.getLength(), tracklist.getVersion()]);
+    });
+    await client.call((mopidy) => tracklistApi(mopidy).clear());
+    const after = await client.call((mopidy) =>
+      tracklistApi(mopidy).getVersion(),
+    );
+    return {
+      removedCount: length,
+      version: after,
+      ...concurrentChangeWarning(before, after),
+    };
+  },
+});
+
+export const tracklistTools: readonly Tool[] = [list, add, remove, clear];
