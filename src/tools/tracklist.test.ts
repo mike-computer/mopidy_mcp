@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectClient } from "../../test/helpers/connect.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
-import { tlTrack } from "../../test/helpers/models.js";
+import { playlist, tlTrack } from "../../test/helpers/models.js";
 import { loadConfig } from "../config.js";
 import type { TlTrackModel } from "../mopidy/models.js";
 import { createServer } from "../server.js";
@@ -475,5 +475,121 @@ describe("tracklist_add on a full tracklist", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain("ValidationError: TracklistFull: not really");
     expect(result.text).not.toContain("tracklist_clear");
+  });
+});
+
+describe("tracklist_add with stored playlists", () => {
+  /** Scripts core.playlists.lookup from a map of playlist URI to track URIs. */
+  function scriptPlaylists(playlists: Record<string, string[]>): void {
+    fake.respond("core.playlists.lookup", (params) => {
+      const { uri } = params as { uri: string };
+      const tracks = playlists[uri];
+      return tracks === undefined ? null : playlist(uri, tracks);
+    });
+  }
+
+  const addedUris = () =>
+    callsOf("core.tracklist.add").map(
+      (c) => (c.params as { uris: string[] }).uris,
+    );
+
+  it("Add a stored playlist", async () => {
+    const client = await setup();
+    scriptPlaylists({ "m3u:mix.m3u8": [TONE_440, TONE_659] });
+    scriptAdd(
+      [
+        tlTrack(1, { uri: TONE_523 }),
+        tlTrack(2, { uri: TONE_440 }),
+        tlTrack(3, { uri: TONE_659 }),
+      ],
+      { length: 3 },
+    );
+    const result = await call(client, "tracklist_add", {
+      uris: [TONE_523, "m3u:mix.m3u8"],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(addedUris()).toEqual([[TONE_523, TONE_440, TONE_659]]);
+    expect(result.structuredContent).toMatchObject({
+      addedCount: 3,
+      emptyPlaylists: [],
+    });
+  });
+
+  it("Add a playlist URI that no playlist backend knows", async () => {
+    const client = await setup();
+    fake.uriSchemes = ["file", "m3u", "youtube"];
+    scriptPlaylists({});
+    scriptAdd([]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["m3u:gone.m3u8"],
+    });
+    expect(addedUris()).toEqual([["m3u:gone.m3u8"]]);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"m3u:gone.m3u8"');
+  });
+
+  it("Add a track URI whose scheme also stores playlists", async () => {
+    const client = await setup();
+    fake.playlistUriSchemes = ["m3u", "spotify"];
+    fake.uriSchemes = ["file", "m3u", "spotify"];
+    scriptPlaylists({});
+    scriptAdd([tlTrack(5, { uri: "spotify:track:abc" })]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["spotify:track:abc"],
+    });
+    expect(addedUris()).toEqual([["spotify:track:abc"]]);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent?.added).toEqual([
+      { tlid: 5, uri: "spotify:track:abc" },
+    ]);
+  });
+
+  it("Add an empty stored playlist", async () => {
+    const client = await setup();
+    scriptPlaylists({ "m3u:empty.m3u8": [] });
+    scriptAdd([]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["m3u:empty.m3u8"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"m3u:empty.m3u8" is an empty playlist');
+    expect(methods()).not.toContain("core.tracklist.add");
+    expect(methods()).not.toContain("core.tracklist.get_version");
+  });
+
+  it("Add an empty stored playlist together with a track", async () => {
+    const client = await setup();
+    scriptPlaylists({ "m3u:empty.m3u8": [] });
+    scriptAdd([tlTrack(1, { uri: TONE_440 })]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["m3u:empty.m3u8", TONE_440],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(addedUris()).toEqual([[TONE_440]]);
+    expect(result.structuredContent).toMatchObject({
+      addedCount: 1,
+      emptyPlaylists: ["m3u:empty.m3u8"],
+    });
+  });
+
+  it("Add without a stored-playlist URI looks up no playlist", async () => {
+    const client = await setup();
+    scriptPlaylists({});
+    scriptAdd([tlTrack(1, { uri: TONE_440 })]);
+    await call(client, "tracklist_add", { uris: [TONE_440] });
+    expect(methods()).toContain("core.playlists.get_uri_schemes");
+    expect(methods()).not.toContain("core.playlists.lookup");
+  });
+
+  it("checks the schemes of the expanded URIs when the add adds nothing", async () => {
+    const client = await setup();
+    scriptPlaylists({ "m3u:spotify.m3u8": ["spotify:track:abc"] });
+    scriptAdd([]);
+    const result = await call(client, "tracklist_add", {
+      uris: ["m3u:spotify.m3u8"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"spotify:track:abc"');
+    expect(result.text).toContain("Enabled URI schemes: file, youtube.");
   });
 });

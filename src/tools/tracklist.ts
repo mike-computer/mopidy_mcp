@@ -3,6 +3,7 @@
 // set its playback options (design.md D1-D11).
 import { z } from "zod";
 import {
+  emptyPlaylistsError,
   MopidyServerError,
   MopidyUnknownUriError,
   tracklistChangedError,
@@ -229,6 +230,12 @@ const add = defineTool({
   },
   handler: async ({ uris, position, expectedVersion }, { client }) => {
     const expanded = await expandPlaylistUris(client, uris);
+    // Every input was an empty stored playlist: nothing to add (D4).
+    if (expanded.uris.length === 0)
+      throw emptyPlaylistsError(
+        "add to the tracklist",
+        expanded.emptyPlaylists,
+      );
     const before = await client.call((mopidy) =>
       tracklistApi(mopidy).getVersion(),
     );

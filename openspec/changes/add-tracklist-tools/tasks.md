@@ -76,7 +76,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
 - [x] 2.4 The full-tracklist mapping (D4, D-B). Verify with tests for:
   - "Add to a full tracklist": `fake.failOn("core.tracklist.add", "Application error", { type: "TracklistFull", message: "Tracklist may contain at most 10000 tracks." })`
   - "Another Mopidy error mentioning a full tracklist is not mistaken for it": `failOn` with `{ type: "ValidationError", message: "TracklistFull: not really" }`
-- [ ] 2.5 The stored-playlist expansion in `tracklist_add` (D4, D-D), including `emptyPlaylistsError` and the scheme check on the expanded URIs. Verify with tests for:
+- [x] 2.5 The stored-playlist expansion in `tracklist_add` (D4, D-D), including `emptyPlaylistsError` and the scheme check on the expanded URIs. Verify with tests for:
   - "Add a stored playlist": assert the exact `uris` param of `core.tracklist.add`
   - "Add a playlist URI that no playlist backend knows": set `fake.uriSchemes` to include `m3u`, and assert `core.tracklist.add` got `["m3u:gone.m3u8"]`
   - "Add a track URI whose scheme also stores playlists": set `fake.playlistUriSchemes = ["m3u", "spotify"]` and `fake.uriSchemes` to include `spotify`
