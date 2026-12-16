@@ -128,7 +128,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "Delete a playlist that does not exist" (no `core.playlists.delete` in `fake.calls`)
   - "Backend refuses to delete"
   - "Queued playlist writes fail fast while Mopidy is offline": fake offline, fake timers, two `playlists_delete` calls started together, `vi.advanceTimersByTimeAsync(5000)` once; both promises have settled at that point (track with flags), both results carry the offline message, and `fake.sent` is empty. Run it once without the fail-fast check in `exclusive` and see the second call still pending.
-- [ ] 5.5 Verify playlists "Playlist tools in read-only mode" and "Playlist write tool annotations" with `tools/list` protocol tests. Check that `test/invariants.test.ts` passes unchanged with the new tools, and update `test/__snapshots__/tools.json` with `pnpm vitest run --project unit test/tools-snapshot.test.ts -u`. Review the snapshot diff: eight new tools, existing tools unchanged. Check that the `playlists_create` and `playlists_add_tracks` descriptions state both limits (100 URIs, 500 tracks).
+- [x] 5.5 Verify playlists "Playlist tools in read-only mode" and "Playlist write tool annotations" with `tools/list` protocol tests. Check that `test/invariants.test.ts` passes unchanged with the new tools, and update `test/__snapshots__/tools.json` with `pnpm vitest run --project unit test/tools-snapshot.test.ts -u`. Review the snapshot diff: eight new tools, existing tools unchanged. Check that the `playlists_create` and `playlists_add_tracks` descriptions state both limits (100 URIs, 500 tracks).
 
 ## 6. Smoke run and documentation
 

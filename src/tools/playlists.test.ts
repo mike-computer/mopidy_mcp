@@ -1098,3 +1098,51 @@ describe("playlists_delete", () => {
     expect(fake.sent).toEqual([]);
   });
 });
+
+describe("playlists tool list", () => {
+  it("Playlist tools in read-only mode", async () => {
+    const client = await setup(["--read-only"]);
+    const { tools } = await client.listTools();
+    expect(
+      tools
+        .map((tool) => tool.name)
+        .filter((name) => name.startsWith("playlists_")),
+    ).toEqual(["playlists_list", "playlists_get"]);
+  });
+
+  it("Playlist write tool annotations", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    const hints = Object.fromEntries(
+      tools
+        .filter((tool) => tool.name.startsWith("playlists_"))
+        .map((tool) => [
+          tool.name,
+          [
+            tool.annotations?.readOnlyHint,
+            tool.annotations?.destructiveHint,
+            tool.annotations?.idempotentHint,
+          ],
+        ]),
+    );
+    expect(hints).toStrictEqual({
+      playlists_list: [true, false, true],
+      playlists_get: [true, false, true],
+      playlists_create: [false, false, false],
+      playlists_add_tracks: [false, false, false],
+      playlists_remove_tracks: [false, true, false],
+      playlists_delete: [false, true, true],
+    });
+  });
+
+  it("states the 100-URI and 500-track limits in the create and add descriptions", async () => {
+    const client = await setup();
+    const { tools } = await client.listTools();
+    for (const name of ["playlists_create", "playlists_add_tracks"]) {
+      const description =
+        tools.find((tool) => tool.name === name)?.description ?? "";
+      expect(description).toContain("up to 100");
+      expect(description).toContain("500 tracks");
+    }
+  });
+});
