@@ -8,7 +8,11 @@
 ARG NODE_IMAGE=node:24-alpine
 ARG PNPM_VERSION=12.29.0
 
-FROM ${NODE_IMAGE} AS base
+# The build and install stages run on the build platform, so multi-arch builds
+# do not emulate them under QEMU. That is safe because installs skip scripts
+# and no production dependency is native or platform-specific (no os/cpu
+# fields, no .node files); only the runtime stage is target-platform.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION
 RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
 WORKDIR /app
