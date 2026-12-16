@@ -37,25 +37,38 @@ The `mixer` toolset SHALL contain `mixer_get_state`, declared `readOnlyHint: tru
 - **THEN** the result has `isError: true` with the offline message
 
 ### Requirement: Set the mixer state
-`mixer_set_state` SHALL take optional `volume` (integer 0-100), `volumeChange` (integer -100 to 100) and `mute` (boolean). At least one SHALL be given, and `volume` and `volumeChange` SHALL NOT be given together. It SHALL apply the volume before the mute state, then return the volume and mute state read back from Mopidy.
+`mixer_set_state` SHALL take optional `volume` (integer 0-100), `volumeChange` (integer -100 to 100) and `mute` (boolean). At least one SHALL be given, and `volume` and `volumeChange` SHALL NOT be given together. It SHALL apply the changes, then return the volume and mute state read back from Mopidy.
 
 #### Scenario: Set an absolute volume
 - **GIVEN** Mopidy accepts volume changes and reports mute false
 - **WHEN** `mixer_set_state` is called with `volume: 40`
 - **THEN** Mopidy is asked to set the volume to 40, the mute state is not set, and the result is `{ volume: 40, mute: false }` as read back afterwards
 
+#### Scenario: Mute only
+- **WHEN** `mixer_set_state` is called with only `mute: true`
+- **THEN** Mopidy is asked to set mute to true, no volume is set, and the result carries `mute: true` and the current volume
+
+#### Scenario: Mopidy rejects a volume change
+- **GIVEN** Mopidy answers the volume change with a JSON-RPC error of type `ValidationError`
+- **WHEN** `mixer_set_state` is called with `volume: 40` and `mute: false`
+- **THEN** the result has `isError: true`, includes `ValidationError` and Mopidy's message, and Mopidy is not asked to set mute
+
+#### Scenario: Volume input out of range or contradictory
+- **WHEN** `mixer_set_state` is called with `volume: 101`, with `volume: 50` and `volumeChange: 10`, or with no field at all
+- **THEN** each result has `isError: true` and nothing is sent to Mopidy
+
+### Requirement: Mute and volume order
+When `mixer_set_state` is given both a volume change and `mute`, it SHALL set mute before the volume when `mute` is true, and the volume before mute when `mute` is false, so the new volume is never heard while the caller wants silence, and unmuting happens at the new volume.
+
 #### Scenario: Set volume and unmute together
 - **GIVEN** Mopidy accepts volume and mute changes
 - **WHEN** `mixer_set_state` is called with `volume: 30` and `mute: false`
 - **THEN** Mopidy is asked to set the volume to 30 and then to set mute to false, in that order, and the result is `{ volume: 30, mute: false }`
 
-#### Scenario: Mute only
-- **WHEN** `mixer_set_state` is called with only `mute: true`
-- **THEN** Mopidy is asked to set mute to true, no volume is set, and the result carries `mute: true` and the current volume
-
-#### Scenario: Volume input out of range or contradictory
-- **WHEN** `mixer_set_state` is called with `volume: 101`, with `volume: 50` and `volumeChange: 10`, or with no field at all
-- **THEN** each result has `isError: true` and nothing is sent to Mopidy
+#### Scenario: Mute and set volume together
+- **GIVEN** Mopidy accepts volume and mute changes
+- **WHEN** `mixer_set_state` is called with `volume: 80` and `mute: true`
+- **THEN** Mopidy is asked to set mute to true and then to set the volume to 80, in that order, and the result is `{ volume: 80, mute: true }`
 
 ### Requirement: Relative volume changes
 When `volumeChange` is given, `mixer_set_state` SHALL read the current volume, add `volumeChange`, clamp the sum to 0-100, and set that volume. The read and the write are separate Mopidy requests.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets agents list, view, create, edit and delete the stored playlists of whatever Mopidy backends store playlists, without silently overwriting a playlist or dropping tracks the agent did not see.
+Lets agents list, view, create, edit and delete the stored playlists of whatever Mopidy backends store playlists, and save the tracklist as a playlist, without silently overwriting a playlist or dropping tracks the agent did not see.
 
 ## ADDED Requirements
 
@@ -60,7 +60,7 @@ The `playlists` toolset SHALL contain these tools with these `readOnlyHint` / `d
 
 ### Requirement: Missing or foreign playlist URIs
 When Mopidy finds no playlist for a given playlist URI, every playlist tool that takes one SHALL fail before changing anything:
-- scheme without an enabled backend: the unknown-URI error listing the enabled schemes
+- scheme without an enabled backend: the unknown-URI error listing the enabled schemes and suggesting `playlists_list`
 - enabled scheme whose backend stores no playlists: the unsupported-operation error naming the playlist schemes and suggesting `library_lookup`
 - otherwise: the unknown-URI error suggesting `playlists_list`.
 
@@ -72,15 +72,83 @@ When Mopidy finds no playlist for a given playlist URI, every playlist tool that
 #### Scenario: Playlist URI whose scheme has no backend
 - **GIVEN** the enabled URI schemes are `file`, `m3u` and `youtube`
 - **WHEN** `playlists_get` is called with `spotify:playlist:abc`
-- **THEN** the result has `isError: true`, names `spotify:playlist:abc`, and lists `file`, `m3u` and `youtube` as the enabled schemes
+- **THEN** the result has `isError: true`, names `spotify:playlist:abc`, lists `file`, `m3u` and `youtube` as the enabled schemes, and suggests `playlists_list`
 
 #### Scenario: URI of a backend without stored playlists
 - **GIVEN** `youtube` is an enabled URI scheme, the playlist URI schemes are only `m3u`, and Mopidy finds no playlist for `youtube:playlist:PL123`
 - **WHEN** `playlists_get` is called with that URI
 - **THEN** the result has `isError: true`, says the `youtube` backend does not store playlists, names `m3u` as the playlist scheme, and suggests `library_lookup`
 
+### Requirement: Track sources for playlist edits
+`playlists_create` and `playlists_add_tracks` SHALL take their tracks either from `trackUris` (1-100 URIs) or from the current tracklist (`fromTracklist: true`), never both. `trackUris` SHALL accept track, album and other library URIs, each expanded to its tracks, and stored-playlist URIs (whose scheme is a playlist URI scheme), each expanded to the playlist's tracks in order. Duplicate URIs SHALL be kept.
+
+#### Scenario: Album URI adds all its tracks
+- **GIVEN** an album URI resolves to three tracks
+- **WHEN** `playlists_add_tracks` is called with that album URI
+- **THEN** the three tracks are added in the album's order and the result has `added: 3`
+
+#### Scenario: Stored playlist URI adds its tracks
+- **GIVEN** the playlist URI schemes are `m3u`, and the stored playlist `m3u:Focus.m3u8` holds tracks X and Y
+- **WHEN** `playlists_add_tracks` is called with `trackUris: ["m3u:Focus.m3u8"]`
+- **THEN** the playlist is saved with X and Y appended in that order, and the result has `added: 2`
+
+#### Scenario: Both or neither track source is rejected
+- **WHEN** `playlists_create` is called with `trackUris` and `fromTracklist: true`, or `playlists_add_tracks` is called with neither
+- **THEN** each result has `isError: true` and nothing is sent to Mopidy
+
+### Requirement: Track source limits
+A `playlists_create` or `playlists_add_tracks` call SHALL fail without creating or saving anything when its tracks number more than 500, when they number none, or when any URI resolves to nothing. Each tool's description SHALL state both limits: 100 URIs and 500 tracks.
+
+#### Scenario: Unknown stored playlist in trackUris adds nothing
+- **GIVEN** the playlist URI schemes are `m3u`, and Mopidy finds no playlist for `m3u:Gone.m3u8`
+- **WHEN** `playlists_add_tracks` is called with `trackUris: ["m3u:Gone.m3u8"]`
+- **THEN** the result has `isError: true`, names `m3u:Gone.m3u8`, and Mopidy is not asked to save a playlist
+
+#### Scenario: Empty stored playlist adds nothing
+- **GIVEN** the stored playlist `m3u:Empty.m3u8` holds no tracks
+- **WHEN** `playlists_add_tracks` is called with `trackUris: ["m3u:Empty.m3u8"]`
+- **THEN** the result has `isError: true`, says the given URIs hold no tracks, and Mopidy is not asked to save a playlist
+
+#### Scenario: Unknown track URI adds nothing
+- **GIVEN** one of two track URIs resolves to nothing and its scheme is enabled
+- **WHEN** `playlists_add_tracks` is called with both
+- **THEN** the result has `isError: true`, names the URI that resolved to nothing, and Mopidy is not asked to save the playlist
+
+#### Scenario: Too many tracks in one addition
+- **GIVEN** an album URI resolves to 501 tracks
+- **WHEN** `playlists_add_tracks` is called with it
+- **THEN** the result has `isError: true`, states the maximum of 500 tracks per call, and Mopidy is not asked to save the playlist
+
+#### Scenario: Too many tracks in a new playlist
+- **GIVEN** an album URI resolves to 501 tracks
+- **WHEN** `playlists_create` is called with `name: "Big"` and that URI in `trackUris`
+- **THEN** the result has `isError: true`, states the maximum of 500 tracks per call, and Mopidy is not asked to create a playlist
+
+### Requirement: Save the tracklist as a playlist
+With `fromTracklist: true`, `playlists_create` and `playlists_add_tracks` SHALL read the current tracklist and use its tracks, in tracklist order and without their tracklist IDs, exactly as `trackUris` tracks would be used. An empty tracklist SHALL fail with an error that says so and suggests `tracklist_add`. A tracklist of more than 500 entries SHALL fail with the 500-track limit and the tracklist length. Neither failure SHALL create or save anything.
+
+#### Scenario: Save the tracklist as a new playlist
+- **GIVEN** the playlist URI schemes are `m3u`, no playlist is named `Tonight`, and the tracklist holds tracks A and B
+- **WHEN** `playlists_create` is called with `name: "Tonight"` and `fromTracklist: true`
+- **THEN** the created playlist is saved with A and B in that order, `core.library.lookup` is not called, and the result has `trackCount: 2`
+
+#### Scenario: Append the tracklist to a playlist
+- **GIVEN** a playlist holds track X, and the tracklist holds tracks A and B
+- **WHEN** `playlists_add_tracks` is called with that playlist and `fromTracklist: true`
+- **THEN** the playlist is saved with X, A and B in that order, and the result has `added: 2`, `position: 1` and `trackCount: 3`
+
+#### Scenario: Save an empty tracklist
+- **GIVEN** the tracklist is empty
+- **WHEN** `playlists_create` is called with `name: "Tonight"` and `fromTracklist: true`
+- **THEN** the result has `isError: true`, says the tracklist is empty, suggests `tracklist_add`, and Mopidy is not asked to create a playlist
+
+#### Scenario: Tracklist too long to save
+- **GIVEN** the tracklist holds 501 entries
+- **WHEN** `playlists_add_tracks` is called with a playlist and `fromTracklist: true`
+- **THEN** the result has `isError: true`, states the maximum of 500 tracks per call and the tracklist length of 501, and Mopidy is not asked to save the playlist
+
 ### Requirement: Create a playlist
-`playlists_create` SHALL take a `name` (1-100 characters after trimming), an optional `uriScheme` and optional `trackUris` (1-100 URIs), and SHALL create the playlist in the backend for `uriScheme`, or Mopidy's choice when omitted. It SHALL return the created playlist's `uri`, `name` and `trackCount`.
+`playlists_create` SHALL take a `name` (1-100 characters after trimming), an optional `uriScheme` and an optional track source (`trackUris` or `fromTracklist`), and SHALL create the playlist in the backend for `uriScheme`, or Mopidy's choice when omitted. It SHALL resolve the tracks before asking Mopidy to create anything. It SHALL return the created playlist's `uri`, `name` and `trackCount`.
 
 #### Scenario: Create an empty playlist
 - **GIVEN** the playlist URI schemes are `m3u` and no playlist is named `Road trip`
@@ -126,7 +194,7 @@ When Mopidy finds no playlist for a given playlist URI, every playlist tool that
 - **THEN** the result has `isError: true` and says the backend did not create the playlist
 
 ### Requirement: Add tracks to a playlist
-`playlists_add_tracks` SHALL take a playlist `uri`, `trackUris` (1-100) and an optional 0-based `position` (default: the end). It SHALL resolve each URI to its tracks in input order, read the whole playlist, insert the tracks before `position`, and save the playlist with every existing track kept unchanged and in order. It SHALL return `uri`, `name`, `added`, `position` and `trackCount`.
+`playlists_add_tracks` SHALL take a playlist `uri`, a track source (`trackUris` or `fromTracklist`) and an optional 0-based `position` (default: the end). It SHALL resolve the tracks first, then read the whole playlist and save it back to back, with the tracks inserted before `position` and every existing track kept unchanged and in order. It SHALL return `uri`, `name`, `added`, `position` and `trackCount`.
 
 #### Scenario: Append tracks to a playlist
 - **GIVEN** a playlist holds tracks A and B, and `file:///music/tone-523.wav` resolves to one track
@@ -138,28 +206,18 @@ When Mopidy finds no playlist for a given playlist URI, every playlist tool that
 - **WHEN** `playlists_add_tracks` is called with one track URI and `position: 0`
 - **THEN** the playlist is saved with the new track, A and B in that order
 
-#### Scenario: Album URI adds all its tracks
-- **GIVEN** an album URI resolves to three tracks
-- **WHEN** `playlists_add_tracks` is called with that album URI
-- **THEN** the three tracks are added in the album's order and the result has `added: 3`
+#### Scenario: Track URIs are resolved before the playlist is read
+- **GIVEN** a playlist holds track A
+- **WHEN** `playlists_add_tracks` is called with one track URI
+- **THEN** `core.library.lookup` is sent before `core.playlists.lookup` of the playlist, and `core.playlists.save` is the next request after that `core.playlists.lookup`
 
 ### Requirement: Failed additions save nothing
-`playlists_add_tracks` SHALL fail without saving when the playlist is missing, when any track URI resolves to nothing, when `position` is greater than the track count, or when the URIs resolve to more than 500 tracks. When Mopidy does not save the playlist, it SHALL fail with the unsupported-operation error.
-
-#### Scenario: Unknown track URI adds nothing
-- **GIVEN** one of two track URIs resolves to nothing and its scheme is enabled
-- **WHEN** `playlists_add_tracks` is called with both
-- **THEN** the result has `isError: true`, names the URI that resolved to nothing, and Mopidy is not asked to save the playlist
+`playlists_add_tracks` SHALL fail without saving when the playlist is missing or when `position` is greater than the track count, in addition to the track-source failures. When Mopidy does not save the playlist, it SHALL fail with the unsupported-operation error.
 
 #### Scenario: Position beyond the end is rejected
 - **GIVEN** a playlist holds two tracks
 - **WHEN** `playlists_add_tracks` is called with `position: 3`
 - **THEN** the result has `isError: true`, states that the playlist has 2 tracks, and Mopidy is not asked to save the playlist
-
-#### Scenario: Too many tracks in one addition
-- **GIVEN** a playlist URI given as a track URI resolves to 501 tracks
-- **WHEN** `playlists_add_tracks` is called with it
-- **THEN** the result has `isError: true`, states the maximum of 500 tracks per call, and Mopidy is not asked to save the playlist
 
 #### Scenario: Add to a playlist that does not exist
 - **GIVEN** the playlist URI schemes are `m3u` and Mopidy finds no playlist for `m3u:Gone.m3u8`
@@ -177,12 +235,27 @@ When Mopidy finds no playlist for a given playlist URI, every playlist tool that
 - **THEN** the result has `isError: true` and says the operation may still have been applied
 
 ### Requirement: Playlist edits do not lose concurrent changes
-Playlist write tools SHALL run one at a time within one server process, so that two edits of the same playlist made through this server, over any transport, both take effect.
+The read-and-write part of the playlist write tools SHALL run one at a time within one server process, so that two edits of the same playlist made through this server, over any transport, both take effect. A write that fails SHALL NOT block the writes after it. While Mopidy is offline, a write that waited behind another write SHALL fail with the offline error as soon as its turn comes, without waiting for the connection again.
 
 #### Scenario: Concurrent additions to one playlist keep both
-- **GIVEN** a playlist holds track A, and Mopidy stores whatever is saved
+- **GIVEN** a playlist holds track A, Mopidy stores whatever is saved, and Mopidy holds back its answer to the first playlist read until both calls have been made
 - **WHEN** `playlists_add_tracks` is called twice at the same time on that playlist, once with track B and once with track C
-- **THEN** both calls succeed and the last saved playlist holds A, B and C
+- **THEN** only one playlist read is sent before that answer, both calls succeed, and the last saved playlist holds A, B and C
+
+#### Scenario: A failed playlist write does not block the next one
+- **GIVEN** Mopidy answers the first playlist save with a JSON-RPC error and accepts the next one
+- **WHEN** `playlists_add_tracks` is called twice at the same time on one playlist
+- **THEN** one result has `isError: true` with Mopidy's error, and the other succeeds
+
+#### Scenario: Connection lost during a playlist save
+- **GIVEN** the connection to Mopidy closes while `playlists_remove_tracks` waits for the answer to its save
+- **WHEN** Mopidy is back online and `playlists_remove_tracks` is called again
+- **THEN** the first result has `isError: true` and says the outcome is unknown and to check the current state, and the second call saves the playlist normally
+
+#### Scenario: Queued playlist writes fail fast while Mopidy is offline
+- **GIVEN** Mopidy is unreachable
+- **WHEN** `playlists_delete` is called twice at the same time
+- **THEN** both results have `isError: true` with the offline message once a single 5-second connection wait has elapsed, and nothing is sent to Mopidy
 
 ### Requirement: Remove tracks from a playlist
 `playlists_remove_tracks` SHALL take a playlist `uri` and `tracks` (1-200 objects of a unique 0-based `position` and the track `uri` expected there). It SHALL save the playlist without those positions, keeping the other tracks in order, and return `uri`, `name`, `removed` and `trackCount`.
@@ -195,6 +268,11 @@ Playlist write tools SHALL run one at a time within one server process, so that 
 #### Scenario: Duplicate positions are rejected
 - **WHEN** `playlists_remove_tracks` is called with position 1 twice
 - **THEN** the result has `isError: true` and nothing is sent to Mopidy
+
+#### Scenario: Remove tracks from a playlist that does not exist
+- **GIVEN** the playlist URI schemes are `m3u` and Mopidy finds no playlist for `m3u:Gone.m3u8`
+- **WHEN** `playlists_remove_tracks` is called with that URI
+- **THEN** the result has `isError: true`, suggests `playlists_list`, and Mopidy is not asked to save a playlist
 
 ### Requirement: Removal checks what it removes
 `playlists_remove_tracks` SHALL fail without saving when any position is not less than the track count or holds a track whose URI differs from the expected one, and the message SHALL tell the caller to read the playlist again with `playlists_get`.
