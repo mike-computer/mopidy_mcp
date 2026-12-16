@@ -394,3 +394,125 @@ describe("playback_play with tlid", () => {
     expect(readsAfterPlay).toBe(3);
   });
 });
+
+describe("playback_play with tlid after the wait", () => {
+  /**
+   * Scripts a play of `tlid`: `before` answers until the play command, and
+   * `after` on every status read after it.
+   */
+  function scriptPlayOutcome(
+    tlids: number[],
+    before: Server,
+    after: Server,
+  ): void {
+    const server = { ...before };
+    scriptServer(server);
+    scriptIndex(tlids);
+    fake.respond("core.playback.play", () => {
+      Object.assign(server, after);
+      return null;
+    });
+  }
+
+  it("Play that does not start playback", async () => {
+    const client = await setup();
+    const stopped8: Server = {
+      state: "stopped",
+      tlTrack: tone(8),
+      positionMs: 0,
+    };
+    scriptPlayOutcome([8, 9], stopped8, stopped8);
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 9 },
+      3000,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("tlid 9");
+    expect(result.text).toContain("did not start");
+    expect(result.text).toContain("stopped with tlid 8 selected");
+    expect(result.text).toContain("unplayable");
+    expect(result.text).toContain("still buffering");
+    expect(result.text).toContain("playback_get_status");
+    expect(result.text).toContain("playback_stop");
+    expect(result.text).toContain("playback_play");
+  });
+
+  it("Play of an unplayable track while another track plays", async () => {
+    const client = await setup();
+    scriptPlayOutcome(
+      [7, 24, 25],
+      { state: "playing", tlTrack: tone(24), positionMs: 4000 },
+      { state: "playing", tlTrack: tone(24), positionMs: 0 },
+    );
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 25 },
+      3000,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("tlid 25");
+    expect(result.text).toContain("did not start");
+    expect(result.text).toContain("playing tlid 24");
+    expect(result.text).toContain("playback_stop");
+    expect(callsOf("core.playback.play")).toEqual([
+      { method: "core.playback.play", params: { tlid: 25 } },
+    ]);
+  });
+
+  it("Play skips an unplayable track", async () => {
+    const client = await setup();
+    scriptPlayOutcome(
+      [8, 9, 10],
+      { state: "stopped", tlTrack: tone(8), positionMs: 0 },
+      { state: "playing", tlTrack: tone(10), positionMs: 120 },
+    );
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 9 },
+      3000,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 10 },
+    });
+  });
+
+  it("reports a failed play when Mopidy ends paused in another track", async () => {
+    const client = await setup();
+    scriptPlayOutcome(
+      [8, 9, 10],
+      { state: "stopped", tlTrack: tone(8), positionMs: 0 },
+      { state: "paused", tlTrack: tone(10), positionMs: 0 },
+    );
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 9 },
+      3000,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("paused in tlid 10");
+  });
+
+  it("reports a failed play when Mopidy ends playing with no current track", async () => {
+    const client = await setup();
+    scriptPlayOutcome(
+      [8, 9],
+      { state: "stopped", tlTrack: null, positionMs: 0 },
+      { state: "playing", tlTrack: null, positionMs: 0 },
+    );
+    const result = await callAdvancing(
+      client,
+      "playback_play",
+      { tlid: 9 },
+      3000,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("playing with no current track");
+  });
+});

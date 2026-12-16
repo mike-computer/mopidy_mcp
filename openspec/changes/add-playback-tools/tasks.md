@@ -54,7 +54,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   - "Invalid tlid is rejected before Mopidy is called": `calls` stays empty
   - "Play an unknown tlid": `core.tracklist.index` with `{ tlid: 999 }` answers `null`, the text contains `no tracklist entry matches tlid 999` and `tracklist_list`, and no play command is sent
   - "Play waits for a slow stream to start": the status answers change on the third read, and the timers advance by 500 ms
-- [ ] 2.4 Add the outcomes after the wait for the `tlid` path (D3 step 5, E3). Script `get_current_tl_track` with a function that answers the "before" track on the pre-read and the later tracks after the play command. Verify with tests for:
+- [x] 2.4 Add the outcomes after the wait for the `tlid` path (D3 step 5, E3). Script `get_current_tl_track` with a function that answers the "before" track on the pre-read and the later tracks after the play command. Verify with tests for:
   - "Play that does not start playback": stays `stopped` with tlid 8 selected, timers advanced by 3000 ms; the text contains `tlid 9`, `did not start`, `playback_get_status`, `playback_stop` and `playback_play`
   - "Play of an unplayable track while another track plays": before tlid 24 `playing`; after the command `playing` tlid 24 at 0 throughout; the text contains `tlid 25`, `did not start` and `playback_stop`; exactly one `core.playback.play` in `calls`
   - "Play skips an unplayable track": before tlid 8 `stopped`; after the command `playing` tlid 10; no `isError`

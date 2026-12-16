@@ -168,7 +168,7 @@ async function playTlid(
   client: MopidyClient,
   tlid: number,
 ): Promise<PlaybackStatus> {
-  const [index] = await client.call((mopidy) =>
+  const [index, before] = await client.call((mopidy) =>
     Promise.all([
       tracklistApi(mopidy).index(tlid),
       playbackApi(mopidy).getCurrentTlTrack(),
@@ -181,8 +181,17 @@ async function playTlid(
     client,
     (s) => s.state === "playing" && s.track?.tlid === tlid,
   );
-  if (!done) throw playFailedError(tlid, status);
-  return status;
+  if (done) return status;
+  // Mopidy skipped the requested track as unplayable and plays a later one.
+  // When it still reports the track from before the command as playing,
+  // nothing plays: the position is frozen (design.md P17).
+  if (
+    status.state === "playing" &&
+    status.track !== undefined &&
+    status.track.tlid !== (before?.tlid ?? null)
+  )
+    return status;
+  throw playFailedError(tlid, status);
 }
 
 const play = defineTool({
