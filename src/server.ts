@@ -7,10 +7,15 @@ import type { MopidyClient } from "./mopidy/client.js";
 import { libraryTools } from "./tools/library.js";
 import { registerTools, type Tool } from "./tools/registry.js";
 import { serverTools } from "./tools/server.js";
+import { tracklistTools } from "./tools/tracklist.js";
 import { VERSION } from "./version.js";
 
 /** Every tool the server knows about; filtered per configuration at registration. */
-export const ALL_TOOLS: readonly Tool[] = [...serverTools, ...libraryTools];
+export const ALL_TOOLS: readonly Tool[] = [
+  ...serverTools,
+  ...libraryTools,
+  ...tracklistTools,
+];
 
 export interface ServerDeps {
   client: MopidyClient;

@@ -654,5 +654,210 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "tracklist_list",
+    "title": "List the tracklist",
+    "description": "List the Mopidy tracklist (the play queue) one page at a time. Each entry has its position (0 = first) and tlid; use tlids with tracklist_remove and positions with tracklist_move and tracklist_shuffle. Also returns the current entry, nextTlid (the entry that plays when the current track ends; null if playback will stop), the random/repeat/single/consume options, and the tracklist version, which changes whenever any client edits the tracklist. Pass nextOffset as offset for the next page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tlid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Tracklist ID of this entry in the current tracklist."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position in the tracklist; use it with tracklist_move and tracklist_shuffle."
+              }
+            },
+            "required": [
+              "uri",
+              "tlid",
+              "position"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Entries on this page, in tracklist order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "current": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "tlid": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Tracklist ID of the current entry."
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Position of the current entry."
+                }
+              },
+              "required": [
+                "tlid",
+                "position"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The entry that is playing or paused; null when there is none."
+        },
+        "nextTlid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tracklist ID of the entry that plays when the current track ends; null if playback will stop."
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "random": {
+              "type": "boolean",
+              "description": "Play in random order."
+            },
+            "repeat": {
+              "type": "boolean",
+              "description": "Start over after the last track."
+            },
+            "single": {
+              "type": "boolean",
+              "description": "Stop (or, with repeat, repeat) after the current track."
+            },
+            "consume": {
+              "type": "boolean",
+              "description": "Remove each track once it has played."
+            }
+          },
+          "required": [
+            "random",
+            "repeat",
+            "single",
+            "consume"
+          ],
+          "additionalProperties": false,
+          "description": "The tracklist playback options; change them with tracklist_set_options."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "nextOffset",
+        "version",
+        "current",
+        "nextTlid",
+        "options"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

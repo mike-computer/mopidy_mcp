@@ -51,7 +51,7 @@ Rules for every task:
 
 All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file with an `afterEach` asserting `expect(fake.unexpectedCalls).toEqual([])` (library S7), so every test scripts each Mopidy method it expects. A small test-local helper scripts `slice`, `get_length`, `get_version`, `index`, `get_current_tl_track`, `get_eot_tlid` and the four option getters from one entry list, and another scripts `get_version` to answer a sequence (for example 7, then 8). Both are test code only.
 
-- [ ] 2.1 Add `src/tools/tracklist.ts` with `tracklist_list` (D3), `tracklistEntryOutput` and the `tracklistTools` export, and add `tracklistTools` to `ALL_TOOLS` in `src/server.ts`. Verify with tests for:
+- [x] 2.1 Add `src/tools/tracklist.ts` with `tracklist_list` (D3), `tracklistEntryOutput` and the `tracklistTools` export, and add `tracklistTools` to `ALL_TOOLS` in `src/server.ts`. Verify with tests for:
   - "List a tracklist page"
   - "List a later page of a long tracklist": assert `calls` contains `core.tracklist.slice` with `{ start: 50, end: 100 }` and no `core.tracklist.get_tl_tracks`
   - "List an empty tracklist"

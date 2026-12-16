@@ -7,6 +7,7 @@ import type {
   PlaylistModel,
   RefModel,
   SearchResultModel,
+  TlTrackModel,
   TrackModel,
 } from "../../src/mopidy/models.js";
 
@@ -92,4 +93,11 @@ export function playlist(uri: string, trackUris: string[]): PlaylistModel {
     tracks: trackUris.map((trackUri) => track({ uri: trackUri })),
     last_modified: null,
   };
+}
+
+export function tlTrack(
+  tlid: number,
+  fields: Partial<TrackModel> & { uri: string },
+): TlTrackModel {
+  return { __model__: "TlTrack", tlid, track: track(fields) };
 }
