@@ -99,7 +99,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
 ## 4. Documentation and smoke run
 
 - [x] 4.1 Update `README.md`: the status line, and the Tools table with one row per playback tool (toolset `playback`, read-only `yes` only for `playback_get_status` and `playback_get_history`, one-line description each). Verify that `pnpm check` passes, including `test/docs.test.ts`.
-- [ ] 4.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without recorded results. It is not part of `pnpm check`. Other agents share the server: keep mutations few and short, leave every entry you did not add in place, and restore the state at the end.
+- [x] 4.2 Smoke run against the dev Mopidy. **Required**: the dev Mopidy is available, so this task is not optional and must not be ticked without recorded results. It is not part of `pnpm check`. Other agents share the server: keep mutations few and short, leave every entry you did not add in place, and restore the state at the end.
   1. **Start (D-G)**: `curl -s localhost:6680/mopidy/rpc -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"core.get_version"}'`. Only if that fails (Mopidy is down), start it with `docker compose -f dev/mopidy/compose.yaml up -d --build`. Never run `up --build` while Mopidy answers. Then `pnpm inspect`.
   2. **Record the initial state** with `tracklist_list` and `playback_get_status`: the tlids in order, the length, the version, the four options, the playback state and the current tlid. Do not assume the tracklist is empty. If consume, repeat, random or single is on, or another client is playing, stop and record that instead of continuing: the expectations below assume all options off and no other playback.
   3. **Add two tones** with `tracklist_add` (`file:///music/tone-440.wav`, `file:///music/tone-523.wav`). They are appended, so A (tone-440) and B (tone-523) are the last two entries. Record their tlids. Each tone lasts about 30 s and Mopidy advances on its own when one ends, so run the next steps quickly; if A ends early, call `playback_play` with A's tlid again and continue.
@@ -120,7 +120,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   8. **Restore**: `tracklist_remove` with exactly the tlids A, B, C and D (never empty criteria; the façade guard refuses them, `add-tracklist-tools` R6). Check with `tracklist_list` and `playback_get_status` that the entries and options equal those recorded in step 2 and that playback is stopped. The version is higher; that is expected.
 
   Record each call and its result in the PR description.
-- [ ] 4.3 Run `openspec validate add-playback-tools --strict` and `pnpm check`. Verify that both pass, and paste their output into the PR description.
+- [x] 4.3 Run `openspec validate add-playback-tools --strict` and `pnpm check`. Verify that both pass, and paste their output into the PR description.
 
 ## Workflow follow-up
 
