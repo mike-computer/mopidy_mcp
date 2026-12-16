@@ -43,7 +43,7 @@ Rules for every task:
   - "Resource read when Mopidy rejects a request": `fake.failOn("core.mixer.get_volume", "Application error", { type: "ValidationError", message: "Mixer failed", traceback: "Traceback …" })`
   - "Unknown resource URI": code -32602 and `fake.sent` empty
   - "Resource list declared static": `client.getServerCapabilities().resources.listChanged === false`
-- [ ] 3.2 Add `mopidy://playback`, `mopidy://tracklist` and `mopidy://playlists` to `stateResources`, using the D2 readers with `{ limit: X_PAGE.defaultLimit, offset: 0 }`, and the descriptions of design D1. Verify in `src/resources/state.test.ts`. Each parity test compares the parsed resource text with `callTool(...).structuredContent` for the same scripted state:
+- [x] 3.2 Add `mopidy://playback`, `mopidy://tracklist` and `mopidy://playlists` to `stateResources`, using the D2 readers with `{ limit: X_PAGE.defaultLimit, offset: 0 }`, and the descriptions of design D1. Verify in `src/resources/state.test.ts`. Each parity test compares the parsed resource text with `callTool(...).structuredContent` for the same scripted state:
   - "Playback resource matches playback_get_status"
   - "Tracklist resource is the first page of tracklist_list": 120 scripted entries; assert the `slice` params `{ start: 0, end: 50 }`
   - "Empty tracklist resource"

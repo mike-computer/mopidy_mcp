@@ -1,7 +1,46 @@
 // The state resources (add-mopidy-events design.md D1): each one is the result
 // of an existing read tool, produced by the same reader (D2).
 import { mixerStateOutput, readMixerState } from "../tools/mixer.js";
+import { playbackStatusOutput, readPlaybackStatus } from "../tools/playback.js";
+import {
+  PLAYLISTS_PAGE,
+  playlistsPageOutput,
+  readPlaylistsPage,
+} from "../tools/playlists.js";
+import {
+  readTracklistPage,
+  TRACKLIST_PAGE,
+  tracklistPageOutput,
+} from "../tools/tracklist.js";
 import { defineResource, type StateResource } from "./registry.js";
+
+const playback = defineResource({
+  name: "playback",
+  uri: "mopidy://playback",
+  toolset: "playback",
+  title: "Playback status",
+  description:
+    "Mopidy's playback status: state (playing, paused or stopped), the current track with its tlid, the position and any stream title, the same object playback_get_status returns. positionMs is the position when the resource was read; it keeps advancing during playback without an update notification, so call playback_get_status for the live position.",
+  outputSchema: playbackStatusOutput,
+  updatedBy: [],
+  read: ({ client }) => readPlaybackStatus(client),
+});
+
+const tracklist = defineResource({
+  name: "tracklist",
+  uri: "mopidy://tracklist",
+  toolset: "tracklist",
+  title: "Tracklist (first page)",
+  description:
+    "The first 50 entries of the Mopidy tracklist (the play queue) with their positions and tlids, the total, the current entry, nextTlid, the playback options and the tracklist version: the same object tracklist_list returns without input. For later entries call tracklist_list with offset 50 (nextOffset).",
+  outputSchema: tracklistPageOutput,
+  updatedBy: [],
+  read: ({ client }) =>
+    readTracklistPage(client, {
+      limit: TRACKLIST_PAGE.defaultLimit,
+      offset: 0,
+    }),
+});
 
 const mixer = defineResource({
   name: "mixer",
@@ -15,4 +54,25 @@ const mixer = defineResource({
   read: ({ client }) => readMixerState(client),
 });
 
-export const stateResources: readonly StateResource[] = [mixer];
+const playlists = defineResource({
+  name: "playlists",
+  uri: "mopidy://playlists",
+  toolset: "playlists",
+  title: "Stored playlists (first page)",
+  description:
+    "The first 50 stored playlists of every backend that stores them, with uri and name, the total and the playlist URI schemes: the same object playlists_list returns without input. For more call playlists_list with offset 50 (nextOffset); for a playlist's tracks call playlists_get.",
+  outputSchema: playlistsPageOutput,
+  updatedBy: [],
+  read: ({ client }) =>
+    readPlaylistsPage(client, {
+      limit: PLAYLISTS_PAGE.defaultLimit,
+      offset: 0,
+    }),
+});
+
+export const stateResources: readonly StateResource[] = [
+  playback,
+  tracklist,
+  mixer,
+  playlists,
+];

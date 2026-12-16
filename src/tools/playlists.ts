@@ -271,7 +271,7 @@ async function lookupPlaylist(
 }
 
 /** The playlists_list result (add-mopidy-events design.md D2). */
-const playlistsPageOutput = z.object({
+export const playlistsPageOutput = z.object({
   items: z
     .array(playlistRefOutput)
     .describe("Stored playlists on this page, in Mopidy's order."),

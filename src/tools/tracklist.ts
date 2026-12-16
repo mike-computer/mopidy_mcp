@@ -121,7 +121,7 @@ const optionsOutput = z
 export const TRACKLIST_PAGE = { defaultLimit: 50, maxLimit: 200 };
 
 /** The tracklist_list result (add-mopidy-events design.md D2). */
-const tracklistPageOutput = z.object({
+export const tracklistPageOutput = z.object({
   items: z
     .array(tracklistEntryOutput)
     .describe("Entries on this page, in tracklist order."),

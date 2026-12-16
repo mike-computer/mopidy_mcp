@@ -26,7 +26,7 @@ import { pageInput, pageOutput, paginate } from "./pagination.js";
 import { defineTool, type Tool, type ToolDeps } from "./registry.js";
 
 /** The status object every playback tool except the history returns (D2). */
-const playbackStatusOutput = z.object({
+export const playbackStatusOutput = z.object({
   state: z.enum(["playing", "paused", "stopped"]).describe("Playback state."),
   track: tlTrackOutput
     .optional()
