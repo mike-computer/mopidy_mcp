@@ -9,13 +9,13 @@ Rules for every task:
 
 ## 1. Setup
 
-- [ ] 1.1 Add `@modelcontextprotocol/client` as a devDependency at the same version as `@modelcontextprotocol/server` (check with `npm view @modelcontextprotocol/client version`). Verify `pnpm install` succeeds and `import { Client, InMemoryTransport } from "@modelcontextprotocol/client"` typechecks.
-- [ ] 1.2 Read the installed `.d.ts` for `requireBearerAuth` / `verifyBearerToken`, `serveStdio`, `createMcpHandler`, `toNodeHandler` and the host/origin guards. Record the chosen bearer approach (SDK helper or `timingSafeEqual` fallback) in design.md D3, replacing the Open Question. Verify the design no longer lists it as open.
+- [x] 1.1 Add `@modelcontextprotocol/client` as a devDependency at the same version as `@modelcontextprotocol/server` (check with `npm view @modelcontextprotocol/client version`). Verify `pnpm install` succeeds and `import { Client, InMemoryTransport } from "@modelcontextprotocol/client"` typechecks.
+- [x] 1.2 Read the installed `.d.ts` for `requireBearerAuth` / `verifyBearerToken`, `serveStdio`, `createMcpHandler`, `toNodeHandler` and the host/origin guards. Record the chosen bearer approach (SDK helper or `timingSafeEqual` fallback) in design.md D3, replacing the Open Question. Verify the design no longer lists it as open.
 
 ## 2. Configuration and logging
 
-- [ ] 2.1 Implement `src/log.ts`, which writes only to stderr. Verify with a test that spies on `process.stdout.write` and `process.stderr.write` and asserts nothing reaches stdout.
-- [ ] 2.2 Implement `src/config.ts`: `parseArgs` for flags, env for defaults, zod for validation, and a single formatted error. Verify with tests for the server-runtime scenarios "Supported settings", "Defaults", "Flag overrides env" and "Invalid value" (non-ws URL, port 0 and 70000, unknown transport, unknown toolset).
+- [x] 2.1 Implement `src/log.ts`, which writes only to stderr. Verify with a test that spies on `process.stdout.write` and `process.stderr.write` and asserts nothing reaches stdout.
+- [x] 2.2 Implement `src/config.ts`: `parseArgs` for flags, env for defaults, zod for validation, and a single formatted error. Verify with tests for the server-runtime scenarios "Supported settings", "Defaults", "Flag overrides env" and "Invalid value" (non-ws URL, port 0 and 70000, unknown transport, unknown toolset).
 
 ## 3. Mopidy client wrapper
 

@@ -77,10 +77,7 @@ The SDK calls the factory per connection for stdio and **per request** for HTTP.
      - `hostHeaderValidation(allowedHosts)` when allowed hosts are configured
      - no Host check otherwise, with a startup warning
   3. Origin guard: `originValidation([...allowedHosts, ...loopback])`. It runs only when an `Origin` header is present.
-  4. Bearer check, only when a token is set:
-     - Prefer the SDK's `requireBearerAuth` / `verifyBearerToken` with a verifier that compares the token using `crypto.timingSafeEqual`.
-     - If that API turns out to require OAuth-specific inputs, do a plain header check with `timingSafeEqual` instead.
-     - Either way, a failure returns 401.
+  4. Bearer check, only when a token is set: a plain `Authorization: Bearer <token>` check that compares SHA-256 digests of the presented and configured tokens with `crypto.timingSafeEqual`, answering `401` with `WWW-Authenticate: Bearer` on failure. The SDK's `verifyBearerToken` / `requireBearerAuth` were checked in `@modelcontextprotocol/server` 2.5.0 and rejected: they are OAuth-oriented, reject tokens without an expiration, and expect a token verifier returning `AuthInfo`, which does not fit a static shared token.
   5. `toNodeHandler(createMcpHandler(createServerFactory))`.
 
   Exact option shapes must be read from the `.d.ts` at implementation time.
@@ -172,13 +169,8 @@ A 5 s `unref`'d timer forces exit if any step hangs.
 - [A timed-out call may still apply on Mopidy] → The error message says so explicitly, and no automatic retry happens.
 - [`createMcpHandler`'s 2025-era fallback is stateless] → Fine: we have no per-session state. Revisit if subscriptions are added.
 - [Open HTTP by default on a non-loopback bind] → The default host is `127.0.0.1`. Binding to the LAN without a token or allowed hosts logs warnings. The README must say this.
-- [The SDK bearer helper may assume OAuth] → Fallback in D3; decide during implementation by reading the `.d.ts`.
 - [Mopidy-wide outage makes every call wait 5 s] → Accepted; bounded and documented. `server_get_status` never waits.
 
 ## Migration Plan
 
 None. This is the first release of the code, and nothing depends on it yet.
-
-## Open Questions
-
-- Whether `requireBearerAuth` fits a static token. This is resolved by reading the installed `.d.ts` in task 1 and does not change the specs.
