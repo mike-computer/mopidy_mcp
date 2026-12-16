@@ -1263,6 +1263,9 @@ describe("playback tool list", () => {
     );
     for (const name of ["playback_play", "playback_stop", "playback_next"])
       expect(descriptions[name]).toContain("consume");
+    expect(descriptions.playback_next).toContain(
+      "removes the track you skip from the tracklist if it was playing or paused",
+    );
     expect(descriptions.playback_previous).not.toMatch(/remov/i);
   });
 });

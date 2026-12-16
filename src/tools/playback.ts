@@ -441,7 +441,7 @@ const next = defineTool({
   toolset: "playback",
   title: "Next track",
   description:
-    "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off, and when the next track cannot be played. With consume on, Mopidy removes the track you skip from the tracklist if it was playing.",
+    "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off, and when the next track cannot be played. With consume on, Mopidy removes the track you skip from the tracklist if it was playing or paused.",
   inputSchema: z.object({}),
   outputSchema: playbackStatusOutput,
   annotations: REPEATABLE_CONTROL,
