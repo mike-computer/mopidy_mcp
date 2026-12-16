@@ -180,7 +180,7 @@ When the play, next or previous command times out, the error SHALL say that the 
 - **THEN** the result has `isError: true`, says the track could not be paused, and suggests `playback_stop`
 
 ### Requirement: Stop
-`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop, which is never an error. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy may or may not remove the stopped track from the tracklist, so the result has `track` exactly when the stopped track is still current.
+`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy may or may not remove the stopped track from the tracklist; either outcome is a success, and the result has `track` exactly when the stopped track is still current.
 
 #### Scenario: Stop keeps the current track selected
 - **GIVEN** Mopidy is playing tlid 6 with consume off

@@ -8,7 +8,7 @@ The descriptions of `playback_play` and `playback_next` SHALL state that, with t
 - **THEN** the descriptions of `playback_play`, `playback_stop` and `playback_next` each contain `consume`, the description of `playback_stop` says Mopidy may remove the stopped track, and the description of `playback_previous` does not say that it removes a track
 
 ### Requirement: Stop
-`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop, which is never an error. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy may or may not remove the stopped track from the tracklist, so the result has `track` exactly when the stopped track is still current.
+`playback_stop` SHALL take no input, SHALL send a stop command in any state, and SHALL return the status read after the stop. When the tracklist option consume is off, the current track stays selected. When consume is on, Mopidy may or may not remove the stopped track from the tracklist; either outcome is a success, and the result has `track` exactly when the stopped track is still current.
 
 #### Scenario: Stop keeps the current track selected
 - **GIVEN** Mopidy is playing tlid 6 with consume off
