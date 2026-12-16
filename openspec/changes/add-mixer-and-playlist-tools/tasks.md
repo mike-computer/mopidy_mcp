@@ -132,7 +132,7 @@ All tests live in `src/tools/playlists.test.ts`.
 
 ## 6. Smoke run and documentation
 
-- [ ] 6.1 Smoke run against the dev Mopidy, README, and final checks. **Required**: this task must not be ticked without the recorded results. It is not part of `pnpm check`.
+- [x] 6.1 Smoke run against the dev Mopidy, README, and final checks. **Required**: this task must not be ticked without the recorded results. It is not part of `pnpm check`.
   - Start Mopidy only if needed: run `curl -s localhost:6680/mopidy/rpc -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"core.get_version"}'`. Only if that fails, run `docker compose -f dev/mopidy/compose.yaml up -d`. Never rebuild a Mopidy that is already running; other agents share it.
   - Note the volume and mute from `mixer_get_state` first, restore them at the end, and delete every playlist you create. Do not change the tracklist.
   - Run `pnpm inspect` and call:

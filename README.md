@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
 
-> Status: early development. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images) and the `tracklist` tools (list, add, remove, clear, move, shuffle, options); playback, mixer and playlist tools are coming.
+> Status: early development. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete); playback tools are coming.
 
 ## Requirements
 
