@@ -1,0 +1,12 @@
+# Only package.json, the lockfile, workspace settings, tsconfig*, src and LICENSE
+# are needed; keep everything else (secrets, local builds, agent files) out of
+# the build context.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!tsconfig.build.json
+!src/
+!LICENSE
+src/**/*.test.ts

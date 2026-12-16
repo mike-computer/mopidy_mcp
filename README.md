@@ -37,6 +37,43 @@ The MCP endpoint is `http://<host>:<port>/mcp`. Clients send `Authorization: Bea
 
 The server starts even when Mopidy is down, reconnects automatically, and reports connection problems as tool errors.
 
+### Docker
+
+The image `ghcr.io/mike-computer/mopidy-mcp` (tags: the version, e.g. `0.1.0`, and `latest` for stable releases; amd64 and arm64) runs the same CLI as a non-root user. It keeps the CLI defaults: stdio, and HTTP bound to `127.0.0.1` unless you say otherwise. Inside a container `localhost` is the container itself, so point `MOPIDY_URL` at the Mopidy host: `host.docker.internal` (Docker Desktop, or Linux with `--add-host=host.docker.internal:host-gateway`), the host's LAN name or IP, or use `--network host` on Linux.
+
+stdio: the MCP client starts the container and talks to it over stdin/stdout, so `-i` is required.
+
+```json
+{
+  "mcpServers": {
+    "mopidy": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "MOPIDY_URL=ws://host.docker.internal:6680/mopidy/ws",
+        "ghcr.io/mike-computer/mopidy-mcp"
+      ]
+    }
+  }
+}
+```
+
+Streamable HTTP: the server must bind to `0.0.0.0` inside the container to be reachable through the published port. That disables the default localhost-only Host check, so set the allowed hosts and a token:
+
+```bash
+docker run -d --name mopidy-mcp --restart unless-stopped \
+  -p 3000:3000 \
+  -e MOPIDY_URL=ws://music.lan:6680/mopidy/ws \
+  -e MOPIDY_MCP_TOKEN=change-me \
+  -e MOPIDY_MCP_ALLOWED_HOSTS=music.lan \
+  ghcr.io/mike-computer/mopidy-mcp --transport http --host 0.0.0.0
+```
+
+For access from the same machine only, publish with `-p 127.0.0.1:3000:3000` and set `MOPIDY_MCP_ALLOWED_HOSTS=localhost`. Without a token or allowed hosts the server logs the same warnings as outside Docker (see [Security](#security)).
+
 ## Configuration
 
 Flags take precedence over environment variables.

@@ -85,10 +85,10 @@ D-G Smoke tasks never run `docker compose up --build` when Mopidy is already run
 | Item | Scope | Status |
 |---|---|---|
 | Packaging | `npm pack` contents, `bin`, `files`, version 0.1.0, CHANGELOG | todo |
-| Docker image | multi-stage image published to GHCR from CI | todo |
-| Publishing | npm publish from CI with provenance: done early (`release.yml`, trusted publishing via OIDC, 0.0.1 and 0.0.2 published). MCP Registry `server.json`: todo | partial |
+| Docker image | multi-stage image published to GHCR from CI: `Dockerfile`, PR build (`docker.yml`) and the multi-arch push job in `release.yml` are ready; the first push happens with 0.1.0 | ready |
+| Publishing | npm publish from CI with provenance: done early (`release.yml`, trusted publishing via OIDC, 0.0.1 and 0.0.2 published). MCP Registry: `server.json` (npm + OCI packages) and the `mcp-registry` job in `release.yml` are ready; the first publish happens with 0.1.0 | ready |
 
-npm needs nothing more from the user (OIDC). After the first image push, the GHCR package must be made public by the user. The MCP Registry uses GitHub OIDC (`mcpName` is already in `package.json`).
+npm needs nothing more from the user (OIDC). After the first image push, the GHCR package must be made public by the user, then the failed `mcp-registry` job re-run (the registry pulls the image anonymously to check its label). The MCP Registry uses GitHub OIDC (`mcpName` is already in `package.json`).
 
 ## Wave 5: after 0.1.0
 

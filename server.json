@@ -1,0 +1,80 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mike-computer/mopidy-mcp",
+  "title": "Mopidy",
+  "description": "Control a Mopidy music server: search, queue, play and browse across all its backends.",
+  "repository": {
+    "url": "https://github.com/mike-computer/mopidy_mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/mike-computer/mopidy_mcp#readme",
+  "version": "0.0.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "mopidy-mcp",
+      "version": "0.0.2",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MOPIDY_URL",
+          "description": "Mopidy WebSocket endpoint (ws:// or wss://).",
+          "default": "ws://localhost:6680/mopidy/ws"
+        },
+        {
+          "name": "MOPIDY_MCP_READ_ONLY",
+          "description": "Expose only tools that do not change Mopidy state.",
+          "format": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "MOPIDY_MCP_TOOLSETS",
+          "description": "Comma-separated subset of playback, tracklist, library, mixer, playlists, server. Empty means all.",
+          "placeholder": "library,playback"
+        },
+        {
+          "name": "MOPIDY_MCP_CALL_TIMEOUT_MS",
+          "description": "Fail a Mopidy request that gets no answer within this many milliseconds.",
+          "format": "number",
+          "default": "15000"
+        }
+      ]
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mike-computer/mopidy-mcp:0.0.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MOPIDY_URL",
+          "description": "Mopidy WebSocket endpoint as seen from inside the container; localhost is the container itself, so use e.g. ws://host.docker.internal:6680/mopidy/ws or the Mopidy host's LAN address.",
+          "isRequired": true,
+          "placeholder": "ws://host.docker.internal:6680/mopidy/ws"
+        },
+        {
+          "name": "MOPIDY_MCP_READ_ONLY",
+          "description": "Expose only tools that do not change Mopidy state.",
+          "format": "boolean",
+          "default": "false"
+        },
+        {
+          "name": "MOPIDY_MCP_TOOLSETS",
+          "description": "Comma-separated subset of playback, tracklist, library, mixer, playlists, server. Empty means all.",
+          "placeholder": "library,playback"
+        },
+        {
+          "name": "MOPIDY_MCP_CALL_TIMEOUT_MS",
+          "description": "Fail a Mopidy request that gets no answer within this many milliseconds.",
+          "format": "number",
+          "default": "15000"
+        }
+      ]
+    }
+  ]
+}
