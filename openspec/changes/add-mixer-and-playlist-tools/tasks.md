@@ -21,7 +21,7 @@ Rules for every task:
   - `hangNext`, `goOffline` and `failOn` apply to the new methods
   - unscripted `core.playlists.delete` lands in `unexpectedCalls`
   - a `respond` function that returns a promise makes the call settle only when that promise does (the gate in task 4.3 relies on it)
-- [ ] 1.3 Add `src/mopidy/mixer.ts` (`mixerApi`) and extend `playlistsApi` in `src/mopidy/playlists.ts` with `asList`, `create`, `save` and `delete`, typed with the existing `PlaylistModel` and `RefModel` (design D14, library S2). Do not add or redefine `PlaylistModel`. Verify with `src/mopidy/mixer.test.ts` and `src/mopidy/playlists.test.ts` that each new façade method sends the Mopidy method and named params recorded by the fake:
+- [x] 1.3 Add `src/mopidy/mixer.ts` (`mixerApi`) and extend `playlistsApi` in `src/mopidy/playlists.ts` with `asList`, `create`, `save` and `delete`, typed with the existing `PlaylistModel` and `RefModel` (design D14, library S2). Do not add or redefine `PlaylistModel`. Verify with `src/mopidy/mixer.test.ts` and `src/mopidy/playlists.test.ts` that each new façade method sends the Mopidy method and named params recorded by the fake:
   - `core.mixer.set_volume` with `{ volume: 40 }`; `core.mixer.get_volume` with no params; `core.mixer.set_mute` with `{ mute: true }`
   - `core.playlists.create` with `{ name }` only when `uriScheme` is undefined, and with `{ name, uri_scheme: "m3u" }` when given
   - `core.playlists.save` with `{ playlist }`; `core.playlists.delete` with `{ uri }`; `core.playlists.as_list` with no params
