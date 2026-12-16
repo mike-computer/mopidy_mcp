@@ -63,7 +63,7 @@ All tests live in `src/resources/updates.test.ts`. A listener registered with `u
   - "A burst of Mopidy events sends one notification per resource": assert the notification time with `Date.now()` under fake timers
   - "Rapid seeks are rate-limited": events at 0, 50, …, 950 ms; notifications at exactly 250, 500, 750 and 1000 ms
   - "Seek notifies only the playback resource"
-- [ ] 4.2 Fill in `updatedBy` for all four resources per the design D1/D5 table. Verify with tests for state-resources:
+- [x] 4.2 Fill in `updatedBy` for all four resources per the design D1/D5 table. Verify with tests for state-resources:
   - "Stream title change notifies the playback resource"
   - "Playback position advancing sends no notification": playing state, 10 s of fake time, no events
   - "Track change notifies the playback and tracklist resources": the three events within 5 ms, using payload shapes from E4

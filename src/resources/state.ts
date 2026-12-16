@@ -22,7 +22,17 @@ const playback = defineResource({
   description:
     "Mopidy's playback status: state (playing, paused or stopped), the current track with its tlid, the position and any stream title, the same object playback_get_status returns. positionMs is the position when the resource was read; it keeps advancing during playback without an update notification, so call playback_get_status for the live position.",
   outputSchema: playbackStatusOutput,
-  updatedBy: ["seeked"],
+  // tracklist_changed too: removing the current entry changes `track` (D1).
+  updatedBy: [
+    "playback_state_changed",
+    "track_playback_started",
+    "track_playback_paused",
+    "track_playback_resumed",
+    "track_playback_ended",
+    "seeked",
+    "stream_title_changed",
+    "tracklist_changed",
+  ],
   read: ({ client }) => readPlaybackStatus(client),
 });
 
@@ -34,7 +44,13 @@ const tracklist = defineResource({
   description:
     "The first 50 entries of the Mopidy tracklist (the play queue) with their positions and tlids, the total, the current entry, nextTlid, the playback options and the tracklist version: the same object tracklist_list returns without input. For later entries call tracklist_list with offset 50 (nextOffset).",
   outputSchema: tracklistPageOutput,
-  updatedBy: [],
+  // The current entry and nextTlid change with the playing track (D1).
+  updatedBy: [
+    "tracklist_changed",
+    "options_changed",
+    "track_playback_started",
+    "track_playback_ended",
+  ],
   read: ({ client }) =>
     readTracklistPage(client, {
       limit: TRACKLIST_PAGE.defaultLimit,
@@ -50,7 +66,7 @@ const mixer = defineResource({
   description:
     "Mopidy's current volume (0-100, linear) and mute state, the same object mixer_get_state returns. A value is null when Mopidy cannot report it. Change it with mixer_set_state.",
   outputSchema: mixerStateOutput,
-  updatedBy: [],
+  updatedBy: ["volume_changed", "mute_changed"],
   read: ({ client }) => readMixerState(client),
 });
 
@@ -62,7 +78,7 @@ const playlists = defineResource({
   description:
     "The first 50 stored playlists of every backend that stores them, with uri and name, the total and the playlist URI schemes: the same object playlists_list returns without input. For more call playlists_list with offset 50 (nextOffset); for a playlist's tracks call playlists_get.",
   outputSchema: playlistsPageOutput,
-  updatedBy: [],
+  updatedBy: ["playlist_changed", "playlist_deleted", "playlists_loaded"],
   read: ({ client }) =>
     readPlaylistsPage(client, {
       limit: PLAYLISTS_PAGE.defaultLimit,
