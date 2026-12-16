@@ -1,13 +1,22 @@
 name: Release
 
-# Publishes a `v*` tag (which must match package.json) in three steps:
+# Publishes a `v*` tag (which must match package.json) in four steps:
+#   0. preflight: every cheap check that could fail a later step runs before
+#      anything is published (server.json versions, `mcp-publisher validate`,
+#      a multi-arch image build without push).
 #   1. npm: trusted publishing only (GitHub OIDC via id-token); no npm token is
 #      passed. The package's trusted publisher on npmjs.com is pinned to this
-#      file name, so do not rename it. Provenance is attached automatically.
+#      file name with no environment, so do not rename it or add one.
+#      Provenance is attached automatically. Skipped if the version is already
+#      on npm, so a failed docker or mcp-registry job can simply be re-run.
 #   2. docker: multi-arch image to ghcr.io/mike-computer/mopidy-mcp, tagged
-#      with the version and `latest`, using GITHUB_TOKEN.
+#      with the version (and `latest` for non-prerelease versions), using
+#      GITHUB_TOKEN.
 #   3. mcp-registry: server.json to the MCP Registry via GitHub OIDC. The
 #      registry pulls the image anonymously, so the GHCR package must be public.
+#
+# Third-party actions that run with write tokens are pinned to commit SHAs;
+# Renovate keeps the SHAs and version comments current.
 
 on:
   push:
@@ -15,15 +24,73 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  # Bump deliberately; the binary is verified against this release tag below.
+  MCP_PUBLISHER_VERSION: v1.8.33
+
 jobs:
-  npm:
+  preflight:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: server.json version matches the tag
+        run: |
+          for version in "$(jq -r .version server.json)" $(jq -r '.packages[] | .version // (.identifier | split(":")[-1])' server.json); do
+            test "v${version}" = "${GITHUB_REF_NAME}" || { echo "server.json has ${version}, tag is ${GITHUB_REF_NAME}"; exit 1; }
+          done
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate server.json
+
+      # The verified binary is reused by the mcp-registry job.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mcp-publisher
+          path: mcp-publisher
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the multi-arch image (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,mode=max,scope=release
+
+  npm:
+    needs: preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -60,7 +127,13 @@ jobs:
           echo "$out" | grep -q "transport"
 
       - name: Publish
-        run: npm publish
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if npm view "mopidy-mcp@${version}" version >/dev/null 2>&1; then
+            echo "mopidy-mcp@${version} already published, skipping npm publish"
+          else
+            npm publish
+          fi
 
   docker:
     needs: npm
@@ -70,24 +143,24 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # `latest` comes from the default `flavor: latest=auto`, which skips prereleases.
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/mike-computer/mopidy-mcp
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest
           labels: |
             org.opencontainers.image.title=mopidy-mcp
             org.opencontainers.image.description=MCP server that lets AI agents control a Mopidy music server
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -104,38 +177,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      # Bump deliberately; the binary is verified against this release tag below.
-      MCP_PUBLISHER_VERSION: v1.8.33
     steps:
       - uses: actions/checkout@v7
 
-      - name: server.json version matches the tag
-        run: |
-          for version in "$(jq -r .version server.json)" $(jq -r '.packages[] | .version // (.identifier | split(":")[-1])' server.json); do
-            test "v${version}" = "${GITHUB_REF_NAME}" || { echo "server.json has ${version}, tag is ${GITHUB_REF_NAME}"; exit 1; }
-          done
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      - name: Download and verify mcp-publisher
-        run: |
-          set -euo pipefail
-          archive="mcp-publisher_linux_amd64.tar.gz"
-          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
-          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
-          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
-          cosign verify-blob \
-            --bundle "$archive.sigstore.json" \
-            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            "$archive"
-          tar xzf "$archive" mcp-publisher
-          rm -f "$archive" "$archive.sigstore.json"
-
-      - name: Validate server.json
-        run: ./mcp-publisher validate server.json
+      # Downloaded and verified by preflight.
+      - uses: actions/download-artifact@v8
+        with:
+          name: mcp-publisher
+      - run: chmod +x mcp-publisher
 
       - name: Wait for the npm version to be visible
         timeout-minutes: 10
