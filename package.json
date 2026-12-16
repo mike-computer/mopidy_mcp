@@ -1,6 +1,6 @@
 {
   "name": "mopidy-mcp",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "MCP server that lets AI agents control a Mopidy music server",
   "keywords": [
     "mcp",
@@ -24,7 +24,8 @@
     "mopidy-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
