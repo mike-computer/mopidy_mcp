@@ -54,7 +54,7 @@ Both event types SHALL belong to the `playback` toolset and SHALL be offered onl
 - **THEN** both event types are listed
 
 ### Requirement: Track started event
-The server SHALL deliver a `playback.track_started` occurrence for every Mopidy `track_playback_started` event. Its `data` SHALL be `{ track }`, where `track` is the started tracklist entry in the compact form `playback_get_status` uses for its `track`. `playback.track_started` SHALL take no arguments: any argument key SHALL fail with -32602.
+The server SHALL deliver a `playback.track_started` occurrence for every Mopidy `track_playback_started` event, including the one Mopidy reports when next or previous moves to another track while playback is paused. Its `data` SHALL be `{ track }`, where `track` is the started tracklist entry in the compact form `playback_get_status` uses for its `track`. `playback.track_started` SHALL take no arguments: any argument key SHALL fail with -32602.
 
 #### Scenario: Track start delivered with a compact track
 - **GIVEN** a client subscribed to `playback.track_started`
@@ -92,6 +92,14 @@ The server SHALL deliver a `playback.state_changed` occurrence with `data` `{ ol
 #### Scenario: Invalid subscription arguments are rejected
 - **WHEN** a client polls `playback.state_changed` with arguments `{ newState: "loud" }`
 - **THEN** the request fails with code -32602 and nothing is sent to Mopidy
+
+### Requirement: Events are delivered as Mopidy reports them
+The server SHALL NOT suppress, reorder or debounce Mopidy events, including transient states. When next or previous moves to another track while paused, Mopidy reports a `track_playback_started` for the new track and a `playing` state between two `paused` ones; the server SHALL deliver the `playback.track_started` occurrence and both state changes, `paused` to `playing` immediately followed by `playing` to `paused`.
+
+#### Scenario: Track change while paused is delivered as Mopidy reports it
+- **GIVEN** a client subscribed to `playback.track_started` without arguments, to `playback.state_changed` without arguments, and to `playback.state_changed` with arguments `{ newState: "playing" }`
+- **WHEN** Mopidy emits, as it does for next while paused, `track_playback_ended` for tlid 2051 at `time_position` 403, `playback_state_changed` from `paused` to `playing`, `track_playback_started` for tlid 2052, `playback_state_changed` from `playing` to `paused`, and `track_playback_paused` for tlid 2052 at `time_position` 0
+- **THEN** the `playback.track_started` subscription receives exactly one occurrence, for tlid 2052; the `playback.state_changed` subscription without arguments receives `{ oldState: "paused", newState: "playing" }` and then `{ oldState: "playing", newState: "paused" }`; and the `{ newState: "playing" }` subscription receives exactly one occurrence, the transient `{ oldState: "paused", newState: "playing" }`
 
 ### Requirement: Only offered events are delivered
 Mopidy events that no enabled event type derives from SHALL produce no occurrence and no error. Delivering events SHALL NOT send any request to Mopidy.
@@ -133,17 +141,12 @@ A Mopidy event whose payload lacks what an event type needs SHALL produce no occ
 - **THEN** the first result has the first two track starts and `hasMore: true`, and the second has the third and `hasMore: false`
 
 ### Requirement: Push delivery
-`events/stream` SHALL first send `notifications/events/active` with a cursor, `truncated` and the granted `heartbeatMs`, then one `notifications/events/event` per occurrence. Every notification SHALL carry the request's JSON-RPC ID in `_meta["io.modelcontextprotocol/subscriptionId"]`. The server SHALL send a heartbeat after 30 s without other messages, and SHALL stop delivering when the stream is cancelled or closed.
+`events/stream` SHALL first send `notifications/events/active` with a cursor, `truncated` and the granted `heartbeatMs`, then one `notifications/events/event` per occurrence. Every notification SHALL carry the request's JSON-RPC ID in `_meta["io.modelcontextprotocol/subscriptionId"]`. The server SHALL stop delivering when the stream is cancelled or closed.
 
 #### Scenario: Push stream is confirmed before events
 - **GIVEN** a stdio client on 2026-07-28 opened `events/stream` for `playback.track_started` with `cursor: null`
 - **WHEN** Mopidy emits `track_playback_started` for tlid 3
 - **THEN** the client first receives `notifications/events/active` with a non-null cursor, `truncated: false` and `heartbeatMs: 30000`, then one `notifications/events/event` for tlid 3 with a cursor, and both carry the same `_meta["io.modelcontextprotocol/subscriptionId"]`
-
-#### Scenario: Quiet push stream sends heartbeats
-- **GIVEN** a client holds a push stream for `playback.state_changed` with no suggested heartbeat interval
-- **WHEN** 30 seconds pass without a Mopidy event
-- **THEN** the client receives `notifications/events/heartbeat` with a cursor and the stream's subscription ID
 
 #### Scenario: Cancelled push stream receives no further events
 - **GIVEN** a stdio client holds a push stream for `playback.track_started` and cancels it
@@ -160,8 +163,20 @@ A Mopidy event whose payload lacks what an event type needs SHALL produce no occ
 - **WHEN** Mopidy emits `track_playback_started` for tlid 8
 - **THEN** the client receives one occurrence for tlid 8
 
+### Requirement: Push heartbeats
+A push stream SHALL receive `notifications/events/heartbeat` at the granted interval whenever it has no other message to send. The interval SHALL be 30 s by default, when the client suggests none; a client-suggested `heartbeatMs` SHALL be clamped to between 5 s and 30 s. The granted interval SHALL be the `heartbeatMs` of `notifications/events/active`.
+
+#### Scenario: Quiet push stream sends heartbeats
+- **GIVEN** a client holds a push stream for `playback.state_changed` with no suggested heartbeat interval
+- **WHEN** 30 seconds pass without a Mopidy event
+- **THEN** the client receives `notifications/events/heartbeat` with a cursor and the stream's subscription ID
+
+#### Scenario: Suggested heartbeat interval is clamped to 5 to 30 seconds
+- **WHEN** a client opens one push stream for `playback.state_changed` with `heartbeatMs: 100` and another with `heartbeatMs: 120000`
+- **THEN** the first stream's `notifications/events/active` has `heartbeatMs: 5000` and the second's has `heartbeatMs: 30000`
+
 ### Requirement: Resuming from a cursor
-A poll or push request with a cursor from this server process SHALL resume after it, while the in-memory buffer still holds the following events. The buffer SHALL hold at most 1000 events and at most 10 minutes of events per event type. A cursor whose following events were evicted, or that comes from another process, SHALL be answered with `truncated: true` and delivery from the oldest held event.
+A poll or push request with a cursor from this server process SHALL resume after it, while the in-memory buffer still holds the following events. The buffer SHALL hold at most 1000 events and at most 10 minutes of events per event type. A cursor of this process whose following events were evicted SHALL be answered with `truncated: true` and, in the same result, the events from the oldest held one.
 
 #### Scenario: Push stream resumed from a cursor replays missed events
 - **GIVEN** a client received a track start on a push stream, kept that occurrence's cursor and closed the stream
@@ -173,10 +188,18 @@ A poll or push request with a cursor from this server process SHALL resume after
 - **WHEN** Mopidy emits 1001 track starts and the client polls with that cursor and `maxEvents: 10`
 - **THEN** the result has `truncated: true`, 10 events beginning with the second of the 1001 track starts, and `hasMore: true`
 
+### Requirement: Cursor from another server process
+A poll with a cursor that this server process did not issue, such as one from a previous process, SHALL be answered with `events: []`, a cursor at the oldest held event, `truncated: true`, and `hasMore: true` when events are held (`false` when none are). The held events SHALL arrive on the next poll with that cursor.
+
 #### Scenario: Cursor from a previous server process reports a gap
 - **GIVEN** a client holds a poll cursor for `playback.track_started` from a server process that has since been replaced
 - **WHEN** the client polls the new process with that cursor and nothing has been emitted since it started
-- **THEN** the result has `truncated: true`, `events: []` and a new non-null cursor
+- **THEN** the result has `truncated: true`, `events: []`, `hasMore: false` and a new non-null cursor
+
+#### Scenario: Cursor from a previous server process delivers held events on the next poll
+- **GIVEN** a client holds a poll cursor for `playback.track_started` from a server process that has since been replaced, and the new process has emitted track starts for tlid 1 and tlid 2
+- **WHEN** the client polls the new process with that cursor, then polls again with the returned cursor
+- **THEN** the first result has `truncated: true`, `events: []` and `hasMore: true`, and the second has `truncated: false` and the track starts for tlid 1 and tlid 2 in that order
 
 ### Requirement: Subscription errors
 A request naming an event type that is not offered SHALL fail with `NotFound` (-32023). Webhook delivery is not offered: `events/subscribe` SHALL fail with `Unsupported` (-32026) and `data.feature` `deliveryMode`. Neither SHALL send anything to Mopidy.
@@ -206,6 +229,6 @@ Listing, polling and opening a push stream SHALL succeed while Mopidy is unreach
 When the server shuts down, it SHALL stop turning Mopidy events into occurrences before it closes its transports, so that no occurrence is buffered or sent afterwards.
 
 #### Scenario: No events after shutdown
-- **GIVEN** a client holds a push stream for `playback.track_started`
-- **WHEN** the server shuts down and Mopidy then emits `track_playback_started`
-- **THEN** the client receives no occurrence for it
+- **GIVEN** a client holds a push stream for `playback.track_started` and has received the occurrence for a track start emitted before shutdown
+- **WHEN** the server stops turning Mopidy events into occurrences, Mopidy then emits `track_playback_started` while the transport is still open, and only then the transport closes
+- **THEN** the client receives no `notifications/events/event` for the track start emitted after the server stopped

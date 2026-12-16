@@ -59,6 +59,8 @@ Wire format, as used by this change:
   - `docs/servers/events.md`
   - the two changesets
 
+  For the review revision (same day), `push.ts`, `emitBuffer.ts` and `poll.ts` were re-read at `abf757e` in a fresh read-only clone, and `events.mdx` at `537c03d`.
+
 Relevant API (export path `@modelcontextprotocol/server/ext/events`):
 
 - `class EventsExtension implements ServerExtension`, `id = "io.modelcontextprotocol/events"`. Construct it once, and pass it to every server: `new McpServer(info, { extensions: [events] })`. "One `EventsExtension` serves every server constructed with it, which is what `createMcpHandler`'s per-request factory needs."
@@ -78,11 +80,16 @@ Relevant API (export path `@modelcontextprotocol/server/ext/events`):
   - `emitBuffer { maxAgeMs = 600_000, maxEvents = 10_000 }`
   - `pollSubscriptionTtlMs = 300_000`
   - `defaultNextPollMs = 30_000` (at most half of the TTL)
-  - `heartbeatMs = 30_000` ("granted when the client suggests none, and the longest granted")
+  - `heartbeatMs = 30_000` ("granted when the client suggests none, and the longest granted"). The shortest grant is `HEARTBEAT_FLOOR_MS = 5000` (`push.ts:30`). The granted interval is `min(max(suggested ?? heartbeatMs, 5000), heartbeatMs)` (`push.ts:333`), so with this design's 30 s a client suggestion is clamped to 5–30 s.
   - `maxSubscriptions = 1024` (poll leases plus push streams, refused with `resourceExhausted`, `data.limit: "subscriptions"`)
   - `onerror` (default `console.warn`)
   - webhook is on only when `webhookTtlMs`, `webhookSender` and `getPrincipal` are all set; otherwise `events/subscribe` fails with `unsupported` `{ feature: "deliveryMode", value: "webhook" }` (`validation.ts`)
-- Cursors of emit-only types are `e<random epoch>.<sequence>` (`emitBuffer.ts`). A cursor of another epoch or an evicted position gives `truncated: true` "with the oldest events it still holds".
+- Cursors of emit-only types are `e<random epoch>.<sequence>` (`emitBuffer.ts`). `EmitBuffer.read` (`emitBuffer.ts:71-103`) treats two stale cases differently:
+  - **A cursor of this epoch whose position was evicted:** `truncated: true`, and the same result already carries the events from the oldest one held, with `hasMore` as usual.
+  - **A cursor the buffer never gave** (another process's epoch, or garbage): `events: []`, `cursor` at the oldest held position, `truncated: true`, and `hasMore: true` when events are held (`false` when none are). The held events arrive only on the next poll with that cursor, which then reports `truncated: false`.
+
+  This change specifies and tests both cases for poll only. Push with a foreign cursor is not specified and not tested.
+- `notifications/events/error` is written in one place only, the `check` loop of `push.ts:409`, which serves types with a `check` function. An emit-only type has no API to send it. The spec defines it as the recoverable-failure signal ("The subscription stays active, and the server retries and resumes", `events.mdx:358`).
 - Flow control (docs):
   - HTTP: a stream whose client leaves more than 1 MiB unread for a whole heartbeat interval is abandoned, and the client reconnects from its cursor.
   - stdio: "an emit-only stream that gets a live event while `emitBuffer.maxEvents` live events already wait for it, and while the transport has been writing its current message for longer than the stream's heartbeat interval, is abandoned".
@@ -133,11 +140,40 @@ The script drove `tracklist.add` (2 tones), then `play`, `next`, `pause`, `resum
   4489 playback_state_changed playing->stopped, tracklist_changed               (clear)
 ```
 
+**Track change while paused.** The spec reviewer captured this on Mopidy 4.0.5 with `core.playback.next` while paused:
+
+```text
+track_playback_ended tlid=2051 time_position=403
+playback_state_changed {"old_state":"paused","new_state":"playing"}
+track_playback_started tlid=2052
+playback_state_changed {"old_state":"playing","new_state":"paused"}
+track_playback_paused tlid=2052 time_position=0
+```
+
+It was reproduced on the dev server during the revision (`/tmp/mcp-events-revise-capture/capture2.mjs`, outside the repo; payloads shortened to the tlid; `volume_changed` repeats omitted):
+
+```text
+   832 [pause]     playback_state_changed playing->paused, track_playback_paused tlid=2060 time_position=405
+  1247 [next]      track_playback_ended tlid=2060 time_position=405
+  1247 [next]      playback_state_changed paused->playing
+  1247 [next]      track_playback_started tlid=2061
+  1248 [next]      playback_state_changed playing->paused
+  1249 [next]      track_playback_paused tlid=2061 time_position=0
+  1663 [previous]  the same five events, ending on tlid=2060 (also while paused)
+  2067 [stop]      playback_state_changed paused->stopped, track_playback_ended tlid=2060 time_position=0
+  2892 [play]      track_playback_ended tlid=2060 time_position=0, stopped->playing, track_playback_started tlid=2060
+  4470 [loop]      repeat+single on, seek 29000: track_playback_ended time_position=30185, playing->playing, track_playback_started tlid=2060
+  5814 [stop]      playback_state_changed playing->stopped, track_playback_ended tlid=2060 time_position=1319
+```
+
+The reviewer also saw `stop` after a repeat+single loop emit `playing->stopped`, then `track_playback_ended` at `time_position=1528`. The dev server was restored afterwards: `stopped`, tracklist length 0, repeat/single/random/consume false.
+
 Findings that shape the design:
 
 - Event payloads carry **every field, nulls included, with `"model"` instead of `"__model__"`**. Otherwise the fields are the same as in RPC results, so the existing compact formatter applies once its input type is structural (D3).
 - A track change while playing reports `playback_state_changed` with `playing` to `playing`. It is filtered (D2).
-- The end of the tracklist reports `playing` to `stopped`. A plain `stop` reports only `playback_state_changed`. So "the music stopped" is `playback.state_changed` with `newState: "stopped"`, not "track ended".
+- A track change while paused (`next` or `previous`) reports `track_playback_started` for the new track and the transient pair `paused` to `playing`, then `playing` to `paused`, although playback ends paused. The lead decided to deliver these as Mopidy reports them, with no suppression or debouncing in code (D2). Both descriptions say so.
+- The end of the tracklist reports `playing` to `stopped`. `track_playback_ended` is **not emitted reliably on stop**: the first capture's `stop` emitted none, while a `stop` from paused and a `stop` after a repeat+single loop did. It is also emitted at `time_position=0` on a `play` after a stop. So "the music stopped" is `playback.state_changed` with `newState: "stopped"`, not "track ended".
 - The same tlid can start twice. Event identity therefore cannot be derived from the tlid (D6).
 - Quick commands can produce surprising sequences (the last block). Events report what Mopidy reports, and are not interpreted.
 
@@ -145,7 +181,8 @@ The 14 `CoreListener` events are recorded in add-mopidy-events design E4. They a
 
 ### E6. Existing code reused
 
-- `MopidyClient.onEvent(listener)` gives `{ name: <snake_case wire name>, data }` for every Mopidy event, with listener exceptions caught and logged. `onConnectionChange` exists too (`src/mopidy/client.ts`).
+- `MopidyClient.onEvent(listener)` gives `{ name: <snake_case wire name>, data }` for every Mopidy event, with listener exceptions caught and logged. `onConnectionChange` exists too (`src/mopidy/client.ts`). `MopidyEvent.name` is a plain `string`, because future event names pass through too.
+- The union of the 14 core event names exists today only as the unexported `MopidyEventName` in `src/resources/registry.ts:23`, typing `StateResource.updatedBy`. This change moves it to `src/mopidy/client.ts` (D6, D13).
 - `formatTlTrack` and `tlTrackOutput` (`src/tools/format.ts`) produce the `track` that `playback_get_status` returns.
 - `createServer(deps, context)` (`src/server.ts`) is the per-connection and per-request factory on both transports. `src/index.ts` owns the process-wide objects and shutdown order.
 - `FakeMopidy.emitEvent(name, data)` (`test/helpers/fake-mopidy.ts`), and the `serveStdio` + `InMemoryTransport` + pinned client pattern in `src/resources/subscriptions.test.ts` and `test/http.test.ts`.
@@ -167,13 +204,13 @@ The 14 `CoreListener` events are recorded in add-mopidy-events design E4. They a
 
 ### D1. Use the SDK's `EventsExtension` (2.6.0), not a hand-written extension
 
-The ROADMAP item says "hand-written" because, when add-mopidy-events was designed, SDK 2.5.0 had no Events support (its design D11). That premise no longer holds: #3209 is merged and in release PR #3334 (E3). AGENTS.md says not to "hand-write what a library already does unless the piece is tiny", and this piece is not tiny (E4 conclusion).
+The ROADMAP item said "hand-written" (until this review revision) because, when add-mopidy-events was designed, SDK 2.5.0 had no Events support (its design D11). That premise no longer holds: #3209 is merged and in release PR #3334 (E3). AGENTS.md says not to "hand-write what a library already does unless the piece is tiny", and this piece is not tiny (E4 conclusion).
 
 - **Chosen:** bump `@modelcontextprotocol/server` to `^2.6.0`, `@modelcontextprotocol/node` to `^2.1.3` and `@modelcontextprotocol/client` (dev) to `^2.6.0`, and use `EventsExtension` with emit-only event types.
-- **Alternative: hand-write a `ServerExtension` on 2.5.0.** It is feasible (E4). It would add roughly 500 lines of protocol code that would duplicate the SDK within weeks, and it carries the risk of subtle non-conformance with a beta spec that Claude Code's SDK-based client checks strictly. Rejected. If the lead prefers not to wait for 2.6.0, this design can be revised to it in one round: the spec does not change, but D3 to D7 and the tasks do.
+- **Alternative: hand-write a `ServerExtension` on 2.5.0.** It is feasible (E4). It would add roughly 500 lines of protocol code that would duplicate the SDK within weeks, and it carries the risk of subtle non-conformance with a beta spec that Claude Code's SDK-based client checks strictly. Rejected by the lead.
 - **Gate:** task 1.1 starts only when `npm view @modelcontextprotocol/server version` shows 2.6.0 or later, published at least one day earlier (`minimumReleaseAge` in `pnpm-workspace.yaml`). Task 1.1 then re-verifies every E3 API against the installed `.d.ts`. If an API differs, the implementer stops and updates this design (AGENTS.md "If the specs or design turn out wrong").
 
-**BLOCKED (for the lead):** 2.6.0 was not on npm on 2026-12-16. Recommendation: approve D1 and schedule implementation after 2.6.0 is published and one day old.
+**Lead decision (spec review):** D1 is approved. Implementation waits for SDK 2.6.0 on npm; the extension is not hand-written. `openspec/ROADMAP.md` records the status "spec approved; waiting for SDK 2.6.0 on npm".
 
 ### D2. Two event types, in the `playback` toolset
 
@@ -184,7 +221,7 @@ Event types are a new published surface, like tool names. Per E1, a breaking cha
 - Source: Mopidy `track_playback_started`.
 - Description (exact text):
 
-  > A track started playing in Mopidy: after play, when playback moves on to the next track by itself or through next/previous, or when a track is chosen in the tracklist. data.track is the started track; its tlid identifies the entry in the tracklist (tracklist_list, playback_play). Takes no arguments. Track names, artists and albums come from the music source and are untrusted text. Events that happen while mopidy-mcp is disconnected from Mopidy are not delivered; call playback_get_status to read the current state.
+  > A track started playing in Mopidy: after play, when playback moves on to the next track by itself or through next/previous, or when a track is chosen in the tracklist. It also fires when next or previous moves to another track while paused, although playback stays paused; check playback_get_status. data.track is the started track; its tlid identifies the entry in the tracklist (tracklist_list, playback_play). Takes no arguments. Track names, artists and albums come from the music source and are untrusted text. Events that happen while mopidy-mcp is disconnected from Mopidy are not delivered; call playback_get_status to read the current state.
 
 - `inputSchema`: `z.strictObject({})`.
 - `payloadSchema`: `z.object({ track: tlTrackOutput.describe("The started track; tlid identifies its tracklist entry.") })`.
@@ -196,7 +233,7 @@ Event types are a new published surface, like tool names. Per E1, a breaking cha
 - Source: Mopidy `playback_state_changed`.
 - Description (exact text):
 
-  > Mopidy's playback state changed between playing, paused and stopped. data has oldState and newState. newState is stopped both after a stop and when playback reaches the end of the tracklist. Moving to another track while playing is not a state change; subscribe to playback.track_started for that. Pass newState to receive only changes to that state, for example { "newState": "stopped" } to react when the music stops. Events that happen while mopidy-mcp is disconnected from Mopidy are not delivered; call playback_get_status to read the current state.
+  > Mopidy's playback state changed between playing, paused and stopped. data has oldState and newState. newState is stopped both after a stop and when playback reaches the end of the tracklist. Moving to another track while playing is not a state change; subscribe to playback.track_started for that. A track change while paused is reported as paused→playing immediately followed by playing→paused. Pass newState to receive only changes to that state, for example { "newState": "stopped" } to react when the music stops. Events that happen while mopidy-mcp is disconnected from Mopidy are not delivered; call playback_get_status to read the current state.
 
 - `inputSchema`: `z.strictObject({ newState: playbackState.optional().describe("Deliver only changes to this state. Omit to receive every state change.") })`.
 - `payloadSchema`: `z.object({ oldState: playbackState.describe("State before the change."), newState: playbackState.describe("State after the change.") })`, where `playbackState = z.enum(["playing", "paused", "stopped"])`.
@@ -204,13 +241,14 @@ Event types are a new published surface, like tool names. Per E1, a breaking cha
 - Filters:
   - Skip when `old_state === new_state` (E5: the track change reports `playing` to `playing`).
   - `match` returns `args.newState === undefined || args.newState === event.data.newState`.
+  - Nothing else. There is no suppression or debouncing (lead decision): the transient `paused` to `playing`, `playing` to `paused` pair of a track change while paused is delivered as Mopidy reports it (E5), so a `{ newState: "playing" }` subscription receives the transient `playing` too. Spec scenario "Track change while paused is delivered as Mopidy reports it".
 
 Neither type is a tool, so neither has tool annotations. Subscribing is read-only, non-destructive and idempotent by nature: it never sends a Mopidy request. Both types keep the SDK default `delivery` (all modes on), and webhook falls away because it is not configured (D4). `events/list` therefore shows `["poll", "push"]`.
 
 Alternatives considered:
 
 - **One generic `mopidy.event` type with a `names` argument and raw payloads.** That is a single schema-less type, which defeats `payloadSchema`, exposes raw Mopidy models and invites wake-ups on noise such as `volume_changed`. Rejected.
-- **Also `playback.track_ended`.** `stop` does not emit it (E5), and its useful cases ("the queue ran out") are `state_changed` to `stopped`. Left out, and can be added later.
+- **Also `playback.track_ended`.** Mopidy does not emit it reliably on stop (E5), and its useful cases ("the queue ran out") are `state_changed` to `stopped`. Left out, and can be added later.
 - **`playback.stream_title_changed`** (radio song changes). Not observable with `file:///music`, and its title is fully third-party text. Left out, and can be added later.
 - **`tracklist.changed`, `mixer.*`, `playlists.*`.** No agent use case that the resources' notifications or tools do not already serve. Left out.
 
@@ -266,11 +304,14 @@ The extension is on whenever an event type is enabled. Considered: an opt-in `--
 ### D6. `src/events/`: one process-wide extension fed by `MopidyClient.onEvent`
 
 ```ts
+// src/mopidy/client.ts (moved here from src/resources/registry.ts, now exported next to MopidyEvent)
+export type MopidyEventName = "mute_changed" | "options_changed" | /* ...the 14 core event names... */ | "volume_changed";
+
 // src/events/registry.ts
 export interface EventType {
   readonly name: string;                // "playback.track_started"
   readonly toolset: Toolset;            // "playback"
-  readonly source: string;              // Mopidy wire name: "track_playback_started"
+  readonly source: MopidyEventName;     // Mopidy wire name: "track_playback_started"
   /**
    * Registers the type on the extension. The returned function takes one Mopidy event's data and returns the
    * emit to run (a thunk, so the bridge decides when it runs), or `undefined` to skip the event. It throws a
@@ -279,7 +320,7 @@ export interface EventType {
   register(extension: EventsExtension): (data: Readonly<Record<string, unknown>>) => (() => Promise<void>) | undefined;
 }
 export function defineEventType<I extends z.ZodObject, P extends z.ZodObject>(spec: {
-  name: string; toolset: Toolset; source: string; description: string;
+  name: string; toolset: Toolset; source: MopidyEventName; description: string;
   inputSchema: I; payloadSchema: P;
   /** The payload for one Mopidy event, `undefined` to skip it; throws ZodError on a malformed payload. */
   toPayload(data: Readonly<Record<string, unknown>>): z.input<P> | undefined;
@@ -301,6 +342,11 @@ export function createMopidyEvents(client: MopidyClient, config: Config): Mopidy
 ```
 
 The generic parameters of `defineEventType` follow the installed 2.6.0 `.d.ts` for `registerEvent` (task 1.1). Names and responsibilities are fixed.
+
+`source` is typed with `MopidyEventName`, so a misspelt Mopidy event name fails `typecheck` instead of silently never matching. The union moves, unchanged, from the unexported type in `src/resources/registry.ts:23` to an export of `src/mopidy/client.ts`, next to `MopidyEvent`; `src/resources/registry.ts` imports it from there. This is a behaviour-neutral refactor done as an implementation task (tasks.md 2.2). `MopidyEvent.name` stays `string` (E6), and the bridge compares it with `source` as a string.
+
+- **Alternative: keep `source: string`.** A typo would compile and the type would never fire. Rejected.
+- **Alternative: a second copy of the union in `src/events/`.** Two lists of Mopidy events could drift apart. Rejected.
 
 `createMopidyEvents`:
 
@@ -338,15 +384,16 @@ Alternatives considered:
 
 - **`terminate()` every subscription on disconnect.** The SDK client ends its loop for every error except `notFound`, so subscriptions would silently die on every Mopidy restart. Rejected.
 - **On reconnect, read `get_state` and emit a synthetic `state_changed` when it differs.** It sends Mopidy requests and invents an `oldState`. Rejected for now.
+- **Send `notifications/events/error` on disconnect or reconnect.** The spec defines it as the signal for a recoverable failure: "The subscription stays active, and the server retries and resumes" (`events.mdx:358`), which fits a Mopidy disconnect. SDK 2.6.0 has no emit-only API for it: it is sent only from the `check` loop (`push.ts:409`, E3), and it would reach push streams only, not polls. Sending it by hand would bypass the SDK's subscription bookkeeping. Rejected for now. It can be revisited when the SDK offers an API for emit-only types.
 
 ### D9. Bounds, slow consumers and shutdown
 
 | Bound | Value | Behaviour at the bound (SDK, E3) |
 |---|---|---|
-| Buffer per event type | 1000 events or 10 min | Oldest evicted. A cursor that falls behind gets `truncated: true` and the oldest held events. |
+| Buffer per event type | 1000 events or 10 min | Oldest evicted. A cursor that falls behind gets `truncated: true` and the oldest held events. A poll with a cursor from another process gets `truncated: true`, no events and a cursor at the oldest held event; the events follow on the next poll (E3). |
 | Poll `nextPollMs` | 5000 ms | Poll reads only memory, so 5 s keeps latency low at negligible cost. The SDK default of 30 s would delay a "track started" by up to 30 s. It must be at most half of `pollSubscriptionTtlMs` (300 s), and it is. |
 | `maxEvents` per poll | client value, SDK default 100, cap 1000 | `hasMore: true`. |
-| Push heartbeat | 30 s (default and maximum granted) | Spec default. Below the common 60-100 s proxy idle timeouts. |
+| Push heartbeat | 30 s when the client suggests none; a suggestion is clamped to 5–30 s (SDK floor 5000 ms, E3) | Spec default. Below the common 60-100 s proxy idle timeouts. The granted value is in `notifications/events/active`. |
 | Subscriptions per process | 1024 (poll leases plus push streams) | `ResourceExhausted` (-32025, `data.limit: "subscriptions"`). |
 | Slow HTTP push consumer | 1 MiB unread for a heartbeat interval | Stream abandoned. The client reconnects with its cursor and gets a replay from the buffer. |
 | Slow stdio push consumer | 1000 live events queued while a write is stuck longer than a heartbeat | Stream abandoned, with the same recovery. |
@@ -374,8 +421,8 @@ Removing the feature means deleting `src/events/`, the `events` dependency in `s
 | Mopidy event | Handling |
 |---|---|
 | `track_playback_started` | exposed via `playback.track_started` |
-| `playback_state_changed` | exposed via `playback.state_changed`, except when old equals new |
-| `track_playback_ended` | not exposed: `stop` does not emit it (E5); "music stopped" is `state_changed` |
+| `playback_state_changed` | exposed via `playback.state_changed`, except when old equals new; transient pairs (track change while paused) delivered as reported |
+| `track_playback_ended` | not exposed: not emitted reliably on stop (E5); "music stopped" is `state_changed` |
 | `track_playback_paused`, `track_playback_resumed` | not exposed: covered by `state_changed` (`paused` / `playing`) |
 | `seeked` | not exposed: no agent use case; frequent under scrubbing |
 | `stream_title_changed` | not exposed: not verifiable on `file:///music`; third-party text; can be added later (D2) |
@@ -398,6 +445,7 @@ The `ext/events` API is marked experimental: "may change in a minor release". A 
 
 | Helper | File | Used by |
 |---|---|---|
+| `MopidyEventName` (the 14 core event names, moved and exported, D6) | `src/mopidy/client.ts` | `src/resources/registry.ts`, `src/events/registry.ts` |
 | `TrackFields`, `TlTrackFields`, widened `formatTrack` / `formatTlTrack` | `src/tools/format.ts` | existing tools, `src/events/playback.ts` |
 | `EventType`, `defineEventType`, `selectEventTypes` | `src/events/registry.ts` | `playback.ts`, `extension.ts` |
 | `playbackEventTypes` | `src/events/playback.ts` | `extension.ts` |
@@ -425,13 +473,13 @@ The `ext/events` API is marked experimental: "may change in a minor release". A 
 | `--toolsets` without `playback` | No extension, no capability, and `events/*` gives -32601. |
 | Read-only mode | Both event types are offered. Subscribing changes nothing. |
 | Concurrent polls and streams | Independent of each other. Emits are serialized in Mopidy order (D6). Each subscription sees events in order. |
-| Burst of Mopidy events (track change: 3-4 events in about 3 ms) | One `track_started` and at most one `state_changed`. The `playing` to `playing` report is filtered. No coalescing: every real occurrence is delivered. |
+| Burst of Mopidy events (track change: 3-5 events in about 3 ms) | While playing: one `track_started` and no `state_changed` (the `playing` to `playing` report is filtered). While paused: one `track_started` and two `state_changed`, `paused` to `playing` then `playing` to `paused`, as Mopidy reports them (E5). No coalescing or debouncing: every reported change is delivered. |
 | Same tlid started twice | Two occurrences with distinct `eventId`s. |
 | Slow or stuck push consumer | Abandoned at the SDK bound (D9). The client reconnects with its cursor and gets a replay, or `truncated` if the buffer has moved past it. |
 | Absent consumer (stopped polling, vanished push client) | The poll lease expires after 5 min. A push stream ends on HTTP abort or stdio cancel or close, and a heartbeat write to a dead connection fails and releases it. |
 | Buffer overflow (more than 1000 events or older than 10 min behind) | `truncated: true` and delivery from the oldest held event (spec "Cursor older than the buffer reports a gap"). |
 | Many subscribers | Fan-out per emit by the SDK. Above 1024 per process, `ResourceExhausted` -32025. |
-| mopidy-mcp restarted | The buffer is lost. Old cursors give `truncated: true` and a fresh cursor. Push clients reconnect with jitter (client behaviour). |
+| mopidy-mcp restarted | The buffer is lost. A poll with an old cursor gives `truncated: true`, no events and a cursor at the oldest event the new process holds, with `hasMore: true` when it holds any; the next poll returns them (E3). Push clients reconnect with jitter (client behaviour). |
 | HTTP request without `Mcp-Name` on `events/*` | `400` / -32020 from the SDK. SDK clients send the header (E3). |
 | Shutdown with streams open | The bridge closes first (no further emits), then the transports end the streams. The SDK timers are unref'd, and `process.exit(0)` follows as today. |
 | Listener or emit throws (bug) | `MopidyClient.onEvent` catches listener throws. The emit chain catches rejections and logs them. The server keeps serving. |
@@ -439,7 +487,8 @@ The `ext/events` API is marked experimental: "may change in a minor release". A 
 
 ## Risks / Trade-offs
 
-- [2.6.0 is not published yet (E3)] → The implementation is gated on it (D1, BLOCKED). The hand-written fallback is evidenced (E4) if the lead prefers not to wait.
+- [2.6.0 is not published yet (E3)] → The implementation is gated on it (D1, approved by the lead). The hand-written fallback (E4) was rejected.
+- [A track change while paused looks like a short burst of playing (E5)] → Delivered as Mopidy reports it (lead decision). Both descriptions explain it and point to `playback_get_status`; a host that wakes on `newState: "playing"` can be woken by `next` while paused.
 - [The `ext/events` API is experimental and may change in a minor release] → All `ext/events` imports are in `src/events/` (D10). Task 1.1 re-verifies the APIs, and Renovate PRs run the full suite.
 - [The extension is Beta, and its wire may change] → The surface is two event types with additive-only schemas, and there is no config flag to deprecate (D5). Removal is local (D10).
 - [Events missed during a Mopidy disconnect are not signalled] → Documented in the descriptions and README (D8). Mopidy restarts are rare on a home server.
