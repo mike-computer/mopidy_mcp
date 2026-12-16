@@ -94,7 +94,8 @@ D-G Smoke tasks never run `docker compose up --build` when Mopidy is already run
 
 | Change | Scope | Status |
 |---|---|---|
-| Mopidy events | Forward Mopidy events as MCP notifications; MCP resources for current state | todo |
+| Mopidy events | Forward Mopidy events as MCP notifications; MCP resources for current state | spec approved |
+| MCP Events extension | events/list plus events/stream/poll so agents can subscribe to Mopidy events (track started, ...); hand-written, extension is beta | todo |
 
 ## Open questions for the user
 

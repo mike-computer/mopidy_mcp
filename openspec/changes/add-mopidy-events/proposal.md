@@ -20,6 +20,8 @@ Agents and MCP hosts can only learn Mopidy's state by calling read tools. Nothin
   - stdio and Streamable HTTP, 2026-07-28 clients: `subscriptions/listen` with `resourceSubscriptions`
   - Streamable HTTP, 2025-era clients: the SDK serves these statelessly and has no server-to-client channel, so mopidy-mcp does not advertise `resources.subscribe` to them. They can still list and read every resource.
 - `resources.listChanged` is advertised as `false`: the resource list is fixed for the life of the process.
+- **How the roadmap item is met.** The Wave 5 goal "forward Mopidy events as MCP notifications" is met through `notifications/resources/updated` on the state resources. Raw Mopidy events and their payloads are not forwarded.
+- **Documented transport exception (lead decision).** 2025-era clients over Streamable HTTP get no resource subscriptions; they can still list and read the resources. This is a deliberate exception to the rule that requirements hold for both transports, caused by the SDK's stateless legacy HTTP fallback (design.md D7).
 - No tool is added, renamed or changed. Four tool modules export their existing read logic so the resources reuse it (design.md D2).
 
 ## Dependencies
@@ -52,7 +54,7 @@ None. Tool behaviour, the connection rules in `mopidy-connection` and the `serve
 
 - Owned by merged capabilities, unchanged here: every tool in `playback`, `tracklist`, `mixer`, `playlists`, `library` and `server`. Pagination beyond the first page stays with `tracklist_list` and `playlists_list`. Playback history stays with `playback_get_history`.
 - `openspec/ROADMAP.md` lists nothing else in Wave 5. Not in this change:
-  - The MCP **Events extension** (`io.modelcontextprotocol/events`: `events/list`, `events/poll`, `events/stream`), which lets an agent subscribe to an event and react to it. Claude Code supports it in public beta, but `@modelcontextprotocol/server` 2.5.0 does not implement it (design.md D11). It would be a separate, later change.
+  - The MCP **Events extension** (`io.modelcontextprotocol/events`: `events/list`, `events/stream`, `events/poll`), which lets an agent subscribe to an event and react to it. Claude Code supports it in public beta, but `@modelcontextprotocol/server` 2.5.0 does not implement it (design.md D11). The lead decided, with user approval, that it is a **follow-up change** after this one (`openspec/ROADMAP.md` Wave 5, "MCP Events extension").
   - Forwarding events as `notifications/message` logging. That is deprecated in protocol revision 2026-07-28 (SEP-2577) and shown to humans, not to the model.
 - Sessionful Streamable HTTP for 2025-era clients, which would replace the SDK's stateless legacy fallback (design.md D7).
 - Resources for library browsing, playback history, single playlists (resource templates) or the server status.

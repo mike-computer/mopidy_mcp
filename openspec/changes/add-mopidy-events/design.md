@@ -288,7 +288,7 @@ Why a class and not plain functions: it owns timers, the dedup memory and two cl
 An in-memory test that connects with `server.connect` passes no context, so it is served as the 2025 era, which matches what it is.
 
 - `src/transports/stdio.ts`: the factory type becomes `(context: McpRequestContext) => McpServer`. The behaviour is unchanged.
-- `src/transports/http.ts`: `startHttp(createServer, config, updates?: { subscribe(listener: (uri: string) => void): () => void })`. After `createMcpHandler`: `const stop = updates?.subscribe((uri) => { mcpHandler.notify.resourceUpdated(uri); })`, and `close()` calls `stop?.()` first. The type is structural, so transports do not import `src/resources`.
+- `src/transports/http.ts`: `startHttp(createServer: (context: McpRequestContext) => McpServer, config, updates?: { subscribe(listener: (uri: string) => void): () => void })`. The factory takes the context, as on stdio. If it dropped the context, HTTP instances would never see `era: "modern"`, would not declare `resources.subscribe`, and the SDK's `honoredSubset` would drop every `resourceSubscriptions` entry. After `createMcpHandler`: `const stop = updates?.subscribe((uri) => { mcpHandler.notify.resourceUpdated(uri); })`, and `close()` calls `stop?.()` first. The type is structural, so transports do not import `src/resources`.
 - `src/index.ts`: `resources = selectResources(ALL_RESOURCES, config)`. When it is non-empty, `resourceUpdates = new ResourceUpdates(client, resources)`. The factory is `(context) => createServer({ client, config, resourceUpdates }, context)`, and `startHttp(factory, config, resourceUpdates)`. On shutdown, `resourceUpdates?.close()` runs before the transport closes.
 
 HTTP instances never register in `ResourceUpdates`. HTTP builds an instance per request, and the listen-capability instance is never connected and never fires `onclose` (E1, E6), so per-instance registration would leak.
@@ -300,6 +300,12 @@ Alternative: **sessionful Streamable HTTP for 2025-era clients**, using `createM
 - No verified host (E5) subscribes over 2025-era HTTP.
 
 It can be added later without changing any spec requirement except "No subscriptions for 2025-era HTTP clients".
+
+**Lead decision (2026-12-16): 2025-era clients over Streamable HTTP get no resource subscriptions.**
+
+- Resources are still listed and readable there.
+- This is a deliberate, documented exception to the `openspec/config.yaml` rule that requirements hold for both transports. The cause is the SDK's stateless legacy fallback, which answers GET with 405 and has no server-to-client channel (E1). The spec requirement "No subscriptions for 2025-era HTTP clients" records it.
+- Sessionful legacy HTTP is a possible later change, not part of this one.
 
 ### D8. `listChanged: false`
 
@@ -324,7 +330,8 @@ Alternative: fail immediately when offline, as `server_get_status` does. That wo
 - **`notifications/message` (logging)**: deprecated in 2026-07-28 (SEP-2577, E1). Hosts show it to people, not to the model. It would also put every Mopidy event, including payloads with full playlists, on the wire unrequested. Rejected.
 - **MCP Events extension** (`io.modelcontextprotocol/events`, SEP-3415 Final, extension in Beta): `events/list` with input and payload schemas, delivered through `events/poll`, `events/stream` or `events/subscribe` (webhook), with cursors. This is the mechanism that lets an agent wake on "track ended", and Claude Code supports it in public beta (E5). It is not in this change:
   - `@modelcontextprotocol/server` 2.5.0 does not implement it: `dist/ext/` has only `skills`, and no `events/*` method exists in the source. `npm view @modelcontextprotocol/ext-events` returns 404.
-  - Hand-writing the methods, cursors and delivery modes is a separate capability with its own spec. It is recorded as a roadmap question for the lead (Open Questions).
+  - Hand-writing the methods, cursors and delivery modes is a separate capability with its own spec.
+  - **Lead decision (2026-12-16, user approved):** it is a follow-up change after this one, on `openspec/ROADMAP.md` Wave 5 as "MCP Events extension".
 
 ### D12. Layering
 
@@ -382,7 +389,7 @@ Everything needed is in `@modelcontextprotocol/server` 2.5.0 (E1), `mopidy` 1.3.
 
 ## Risks / Trade-offs
 
-- [No mainstream host feeds `resources/updated` to the model today (E5)] → The resources are still readable as context, the notifications follow the spec for clients that do subscribe, and the Events extension is raised as a follow-up (Open Questions).
+- [No mainstream host feeds `resources/updated` to the model today (E5)] → The resources are still readable as context, the notifications follow the spec for clients that do subscribe, and the Events extension follows as its own change (D11, ROADMAP Wave 5).
 - [`positionMs` in `mopidy://playback` is stale as soon as it is read] → The description says so. Agents that need the live position call `playback_get_status`.
 - [Re-read cost grows with subscribers] → It is bounded by the 250 ms window, and Mopidy reads are cheap. A shared single-flight read cache was considered and left out until a real deployment needs it.
 - [The first `volume_changed` after each connect is notified even if unchanged] → At most one extra notification per connection. Seeding the value would need a Mopidy request, which the spec forbids.
@@ -392,7 +399,3 @@ Everything needed is in `@modelcontextprotocol/server` 2.5.0 (E1), `mopidy` 1.3.
 ## Migration Plan
 
 Additive. Existing tools, inputs, outputs and the tools snapshot are unchanged. A client that ignores resources sees only a new `resources` capability. Rollback is a revert. No configuration changes.
-
-## Open Questions
-
-- **Roadmap (lead):** should a follow-up change implement the MCP Events extension (`events/list` plus `events/stream` / `events/poll`) so that agents in Claude Code (public beta) can subscribe to Mopidy events such as "track started" and react to them? This change does not depend on the answer.
