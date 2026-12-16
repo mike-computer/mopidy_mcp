@@ -1,5 +1,6 @@
-import type { Client } from "@modelcontextprotocol/client";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   afterEach,
   beforeEach,
@@ -120,5 +121,55 @@ describe("2025-era stdio subscriptions", () => {
 
     expect(send).not.toHaveBeenCalled();
     expect(stderr).not.toHaveBeenCalled();
+  });
+});
+
+describe("2026-07-28 stdio subscriptions", () => {
+  it("Listening stdio client receives updates", async () => {
+    const created = createFakeClient();
+    fake = created.fake;
+    const config = loadConfig([], {});
+    resourceUpdates = new ResourceUpdates(
+      created.client,
+      selectResources(ALL_RESOURCES, config),
+    );
+    const deps = { client: created.client, config, resourceUpdates };
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const handle = serveStdio((context) => createServer(deps, context), {
+      transport: serverTransport,
+    });
+    const client = new Client(
+      { name: "test-client", version: "0.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(clientTransport);
+    const updates = collectUpdates(client);
+    expect(client.getServerCapabilities()?.resources).toEqual({
+      listChanged: false,
+      subscribe: true,
+    });
+
+    const subscription = await client.listen({
+      resourceSubscriptions: [MIXER],
+    });
+    vi.useFakeTimers();
+    fake.goOnline();
+    await vi.advanceTimersByTimeAsync(UPDATE_WINDOW_MS);
+    updates.length = 0;
+
+    fake.emitEvent("volume_changed", { volume: 40 });
+    fake.emitEvent("seeked", { time_position: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(subscription.honoredFilter.resourceSubscriptions).toEqual([MIXER]);
+    expect(updates.map((update) => update.uri)).toEqual([MIXER]);
+    expect(
+      updates[0]?.meta?.["io.modelcontextprotocol/subscriptionId"],
+    ).toEqual(expect.anything());
+    vi.useRealTimers();
+    await subscription.close();
+    await client.close();
+    await handle.close();
   });
 });
