@@ -359,6 +359,12 @@ Everything needed is in `@modelcontextprotocol/server` 2.5.0 (E1), `mopidy` 1.3.
 | `FakeMopidy.emitEvent` | `test/helpers/fake-mopidy.ts` | all event tests |
 | `collectUpdates(client)` | `test/helpers/resource-updates.ts` | MCP-level notification tests: registers a `notifications/resources/updated` handler and returns the live array of `{ uri, atMs }` |
 
+**Implementation notes (2026-12-16).** Small differences from the D14 table, none user-visible:
+
+- `MopidyEventName` stays module-private in `src/resources/registry.ts`. No other module names the type, and `knip` rejects unused exports.
+- The four output schemas (`playbackStatusOutput`, `mixerStateOutput`, `tracklistPageOutput`, `playlistsPageOutput`) became exports in tasks 3.1 and 3.2, where the resources first use them, not in tasks 2.1 and 2.2. The reason is the same `knip` rule.
+- `collectUpdates` also records each notification's `_meta`, so the 2026-07-28 tests can assert the subscription ID.
+
 ## Failure modes
 
 | Failure | Expected outcome |
