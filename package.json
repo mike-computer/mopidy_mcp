@@ -1,9 +1,25 @@
 {
   "name": "mopidy-mcp",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "MCP server that lets AI agents control a Mopidy music server",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mopidy",
+    "music",
+    "ai-agents"
+  ],
+  "homepage": "https://github.com/mike-computer/mopidy_mcp#readme",
+  "bugs": {
+    "url": "https://github.com/mike-computer/mopidy_mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mike-computer/mopidy_mcp.git"
+  },
   "type": "module",
   "license": "MIT",
+  "mcpName": "io.github.mike-computer/mopidy-mcp",
   "bin": {
     "mopidy-mcp": "dist/index.js"
   },
@@ -54,5 +70,9 @@
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.29.0",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }
