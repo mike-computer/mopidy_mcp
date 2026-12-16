@@ -130,6 +130,17 @@ Flags take precedence over environment variables.
 | `playlists_remove_tracks` | `playlists` | no        | Remove tracks by position, each checked against the expected track URI.                              |
 | `playlists_delete`        | `playlists` | no        | Delete a stored playlist; returns its name and track count.                                          |
 
+## Resources
+
+The server also exposes Mopidy's current state as MCP resources (`application/json`). Resources are read-only; each one is listed only when its toolset is enabled with `--toolsets`, and all of them stay available in read-only mode.
+
+| Resource             | Toolset     | Content                                        |
+| -------------------- | ----------- | ---------------------------------------------- |
+| `mopidy://playback`  | `playback`  | Same as `playback_get_status`.                 |
+| `mopidy://tracklist` | `tracklist` | Same as `tracklist_list` (first 50 entries).   |
+| `mopidy://mixer`     | `mixer`     | Same as `mixer_get_state`.                     |
+| `mopidy://playlists` | `playlists` | Same as `playlists_list` (first 50 playlists). |
+
 ## Development
 
 See [AGENTS.md](AGENTS.md) for commands, the OpenSpec workflow and code rules, and `dev/mopidy/` for a dockerized Mopidy to test against.

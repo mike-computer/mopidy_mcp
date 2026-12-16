@@ -336,3 +336,41 @@ describe("resources capability", () => {
     expect(client.getServerCapabilities()?.resources?.listChanged).toBe(false);
   });
 });
+
+describe("toolsets and read-only mode", () => {
+  it("Restricting toolsets restricts resources", async () => {
+    const client = await setup(["--toolsets", "mixer"]);
+
+    const { resources } = await client.listResources(undefined, {
+      cacheMode: "bypass",
+    });
+    const error = await readError(client, "mopidy://playback");
+
+    expect(resources.map((resource) => resource.uri)).toEqual([
+      "mopidy://mixer",
+    ]);
+    expect(error.code).toBe(-32602);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("No resources capability without a resource toolset", async () => {
+    const client = await setup(["--toolsets", "library"]);
+
+    expect(client.getServerCapabilities()?.resources).toBeUndefined();
+  });
+
+  it("Resources available in read-only mode", async () => {
+    const client = await setup(["--read-only"]);
+
+    const { resources } = await client.listResources(undefined, {
+      cacheMode: "bypass",
+    });
+
+    expect(resources.map((resource) => resource.uri).sort()).toEqual([
+      "mopidy://mixer",
+      "mopidy://playback",
+      "mopidy://playlists",
+      "mopidy://tracklist",
+    ]);
+  });
+});

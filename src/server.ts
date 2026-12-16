@@ -30,7 +30,7 @@ export const ALL_TOOLS: readonly Tool[] = [
 ];
 
 /** Every state resource; filtered per configuration at registration. */
-const ALL_RESOURCES: readonly StateResource[] = stateResources;
+export const ALL_RESOURCES: readonly StateResource[] = stateResources;
 
 export interface ServerDeps {
   client: MopidyClient;

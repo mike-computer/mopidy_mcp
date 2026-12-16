@@ -50,7 +50,7 @@ Rules for every task:
   - "Playlists resource matches playlists_list"
   - "Resources listed with default configuration"
   - "Unexpected error during a resource read": `fake.respond("core.mixer.get_mute", "yes")`; assert the message does not contain `yes` or `ZodError`, stderr has the stack, and a following read of `mopidy://playback` succeeds
-- [ ] 3.3 Cover toolsets and read-only mode, and document the resources. Verify with:
+- [x] 3.3 Cover toolsets and read-only mode, and document the resources. Verify with:
   - `src/resources/state.test.ts`: "Restricting toolsets restricts resources" (`loadConfig(["--toolsets", "mixer"], {})`), "No resources capability without a resource toolset" (`--toolsets library`), "Resources available in read-only mode"
   - new `test/resources-snapshot.test.ts`, which commits the `resources/list` output to `test/__snapshots__/resources.json` the way `test/tools-snapshot.test.ts` does for tools
   - a new case in `test/docs.test.ts`, "README resources table lists exactly the registered resources with their toolset", that parses a new `## Resources` section in `README.md`. Add that section: a table of URI, toolset and content ("same as `<tool>`"), and one sentence that resources are read-only and follow `--toolsets`.
