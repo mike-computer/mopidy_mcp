@@ -4,6 +4,7 @@ import type {
   AlbumModel,
   ArtistModel,
   RefModel,
+  SearchResultModel,
   TrackModel,
 } from "../../src/mopidy/models.js";
 
@@ -57,4 +58,17 @@ export function track(
 
 export function ref(uri: string, name: string, type: string): RefModel {
   return { __model__: "Ref", uri, name, type };
+}
+
+export function searchResult(
+  fields: Partial<SearchResultModel> = {},
+): SearchResultModel {
+  return {
+    __model__: "SearchResult",
+    uri: null,
+    tracks: [],
+    albums: [],
+    artists: [],
+    ...fields,
+  };
 }
