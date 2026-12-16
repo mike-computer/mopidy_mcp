@@ -355,7 +355,9 @@ const remove = defineTool({
     const removed = await client.call((mopidy) =>
       tracklistApi(mopidy).remove(criteria),
     );
-    const given: (number | string)[] = tlids ?? uris ?? [];
+    const given: (number | string)[] = [
+      ...new Set<number | string>(tlids ?? uris ?? []),
+    ];
     const matched = new Set<number | string>(
       tlids === undefined
         ? removed.map((entry) => entry.track.uri)
@@ -367,7 +369,7 @@ const remove = defineTool({
     return {
       removed: removed.slice(0, MAX_ECHOED).map(formatTlTrack),
       removedCount: removed.length,
-      notFound: [...new Set(given)].filter((item) => !matched.has(item)),
+      notFound: given.filter((item) => !matched.has(item)),
       version: after,
       ...concurrentChangeWarning(before, after),
     };

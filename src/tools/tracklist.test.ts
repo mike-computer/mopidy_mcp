@@ -686,6 +686,17 @@ describe("tracklist_remove", () => {
     expect(result.text).toContain("tracklist_list");
   });
 
+  it("names each missing tlid once when the input repeats it", async () => {
+    const client = await setup();
+    scriptRemove(entries(3));
+    const result = await call(client, "tracklist_remove", {
+      tlids: [9999, 9999],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("matches tlid 9999;");
+    expect(result.text).not.toContain("tlid 9999, tlid 9999");
+  });
+
   it("Long item lists in precondition messages are truncated", async () => {
     const client = await setup();
     scriptRemove(entries(3));
