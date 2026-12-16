@@ -6,14 +6,26 @@ import Mopidy from "mopidy";
 
 type ErrorClass = new (message: string) => Error;
 
+/**
+ * A JSON-RPC error from Mopidy. mopidy.js sets `code` and `data` after
+ * construction (_handleResponse); Mopidy puts the real cause in
+ * `data.type` / `data.message` and sends "Application error" as the message.
+ */
+export interface ServerErrorInstance extends Error {
+  code?: number;
+  data?: unknown;
+}
+
+type ServerErrorClass = new (message: string) => ServerErrorInstance;
+
 const runtime = Mopidy as unknown as {
   ConnectionError: ErrorClass;
-  ServerError: ErrorClass;
+  ServerError: ServerErrorClass;
 };
 
 /** Rejection reason when the WebSocket is not open or closes with the request pending. */
 export const ConnectionError: ErrorClass = runtime.ConnectionError;
 /** Rejection reason when Mopidy answers a request with a JSON-RPC error. */
-export const ServerError: ErrorClass = runtime.ServerError;
+export const ServerError: ServerErrorClass = runtime.ServerError;
 
 export { Mopidy };

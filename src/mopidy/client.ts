@@ -8,7 +8,12 @@ import {
   MopidyServerError,
   MopidyTimeoutError,
 } from "./errors.js";
-import { ConnectionError, Mopidy, ServerError } from "./lib.js";
+import {
+  ConnectionError,
+  Mopidy,
+  ServerError,
+  type ServerErrorInstance,
+} from "./lib.js";
 
 export interface MopidyClientOptions {
   url: string;
@@ -23,6 +28,20 @@ export interface MopidyClientOptions {
 // this message (node_modules/mopidy/src/mopidy.js, _cleanup). Other
 // ConnectionError messages mean the request was never sent.
 const IN_FLIGHT_CLOSE_MESSAGE = "WebSocket closed";
+
+/**
+ * The caller-facing detail of a Mopidy JSON-RPC error (design.md D8):
+ * `type: message` from the error data when present, never the traceback.
+ */
+function serverErrorDetail(error: ServerErrorInstance): string {
+  const data = error.data;
+  if (typeof data !== "object" || data === null) return error.message;
+  const { type, message } = data as { type?: unknown; message?: unknown };
+  if (typeof message !== "string") return error.message;
+  return typeof type === "string" && type !== ""
+    ? `${type}: ${message}`
+    : message;
+}
 
 export class MopidyClient {
   readonly url: string;
@@ -163,7 +182,7 @@ export class MopidyClient {
   private mapError(error: unknown): unknown {
     if (error instanceof MopidyTimeoutError) return error;
     if (error instanceof ServerError)
-      return new MopidyServerError(error.message);
+      return new MopidyServerError(serverErrorDetail(error));
     if (error instanceof ConnectionError) {
       return error.message === IN_FLIGHT_CLOSE_MESSAGE
         ? new MopidyConnectionLostError()

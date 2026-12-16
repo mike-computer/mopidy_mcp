@@ -23,7 +23,7 @@ export class FakeMopidy extends EventEmitter {
   uriSchemes = ["file", "youtube"];
 
   private hangCount = 0;
-  private readonly failures: string[] = [];
+  private readonly failures: { message: string; data: unknown }[] = [];
   private readonly pending = new Set<Pending>();
 
   constructor(readonly options: Record<string, unknown> = {}) {
@@ -53,9 +53,12 @@ export class FakeMopidy extends EventEmitter {
     this.hangCount += 1;
   }
 
-  /** The next call is answered with a JSON-RPC error carrying `message`. */
-  failNext(message: string): void {
-    this.failures.push(message);
+  /**
+   * The next call is answered with a JSON-RPC error carrying `message` and,
+   * when given, `data` (set on the ServerError as mopidy.js does).
+   */
+  failNext(message: string, data?: unknown): void {
+    this.failures.push({ message, data });
   }
 
   /** Answer every hung call now (simulates a late response). */
@@ -79,7 +82,9 @@ export class FakeMopidy extends EventEmitter {
     this.sent.push(method);
     const failure = this.failures.shift();
     if (failure !== undefined) {
-      return Promise.reject(new ServerError(failure));
+      const error = new ServerError(failure.message);
+      if (failure.data !== undefined) error.data = failure.data;
+      return Promise.reject(error);
     }
     if (this.hangCount > 0) {
       this.hangCount -= 1;

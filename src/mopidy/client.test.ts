@@ -6,6 +6,7 @@ import {
   MopidyOfflineError,
   MopidyServerError,
   MopidyTimeoutError,
+  toErrorResult,
 } from "./errors.js";
 import type { Mopidy } from "./lib.js";
 
@@ -179,6 +180,67 @@ describe("MopidyClient", () => {
       fake.failNext("Invalid URI 'foo:bar'");
       await expect(client.call(getVersion)).rejects.toThrow(
         "Invalid URI 'foo:bar'",
+      );
+    });
+
+    it("Mopidy error detail is surfaced", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Application error", {
+        type: "ValidationError",
+        message: "Expected a valid URI, not 'x'",
+        traceback: "Traceback (most recent call last):\n  File jsonrpc.py",
+      });
+      const error = await client.call(getVersion).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MopidyServerError);
+      const result = toErrorResult(error as MopidyServerError);
+      expect(result.isError).toBe(true);
+      const text = result.content[0].text;
+      expect(text).toContain("ValidationError");
+      expect(text).toContain("Expected a valid URI, not 'x'");
+      expect(text).not.toContain("Traceback");
+      expect(text).not.toContain("jsonrpc.py");
+    });
+
+    it("Mopidy error detail without a type", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Application error", { message: "Backend failed" });
+      const error = await client.call(getVersion).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MopidyServerError);
+      const result = toErrorResult(error as MopidyServerError);
+      expect(result.isError).toBe(true);
+      const text = result.content[0].text;
+      expect(text).toContain("Backend failed");
+      expect(text).not.toContain("undefined");
+      expect(text).not.toContain("Application error");
+    });
+
+    it.each([
+      ["absent", undefined],
+      ["not an object", "oops"],
+      ["message not a string", { type: "ValidationError", message: 3 }],
+    ])(
+      "keeps Mopidy's message when the error data is %s",
+      async (_name, data) => {
+        const { client, fake } = setup();
+        fake.goOnline();
+        fake.failNext("Application error", data);
+        await expect(client.call(getVersion)).rejects.toThrow(
+          "Mopidy rejected the request: Application error.",
+        );
+      },
+    );
+
+    it("ignores an empty error type", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Application error", {
+        type: "",
+        message: "Backend failed",
+      });
+      await expect(client.call(getVersion)).rejects.toThrow(
+        "Mopidy rejected the request: Backend failed.",
       );
     });
 
