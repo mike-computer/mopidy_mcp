@@ -22,7 +22,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { Config } from "../config.js";
 import { log } from "../log.js";
-import type { RunningTransport } from "./stdio.js";
+import type { RunningTransport } from "./types.js";
 
 export interface RunningHttp extends RunningTransport {
   /** The port actually bound (differs from the configured one when it was 0). */

@@ -6,7 +6,8 @@ import { log } from "./log.js";
 import { MopidyClient } from "./mopidy/client.js";
 import { createServer } from "./server.js";
 import { startHttp } from "./transports/http.js";
-import { startStdio, type RunningTransport } from "./transports/stdio.js";
+import { startStdio } from "./transports/stdio.js";
+import type { RunningTransport } from "./transports/types.js";
 
 const SHUTDOWN_DEADLINE_MS = 5000;
 

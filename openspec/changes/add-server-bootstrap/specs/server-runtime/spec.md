@@ -88,8 +88,13 @@ When `MOPIDY_MCP_TOKEN` is set, every HTTP request to `/mcp` SHALL carry `Author
 ### Requirement: Host and Origin validation on HTTP
 The HTTP transport SHALL reject requests with HTTP 403 when:
 - the server is bound to a loopback address and the `Host` header does not name a loopback host, or
-- an allowed-hosts list is configured and the `Host` header is not on it, or
+- an allowed-hosts list is configured and the `Host` header is neither on it nor a loopback host, or
 - an `Origin` header is present and its host is neither on the allowed-hosts list nor a loopback host.
+
+#### Scenario: Loopback is always allowed
+- **GIVEN** the server is bound to `0.0.0.0` with allowed hosts `music.lan`
+- **WHEN** a request arrives with `Host: localhost:3000`
+- **THEN** the request is processed
 
 #### Scenario: DNS-rebinding attempt on loopback
 - **GIVEN** the server is bound to `127.0.0.1`

@@ -2,10 +2,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { log } from "../log.js";
-
-export interface RunningTransport {
-  close(): Promise<void>;
-}
+import type { RunningTransport } from "./types.js";
 
 export function startStdio(createServer: () => McpServer): RunningTransport {
   const handle = serveStdio(createServer, {

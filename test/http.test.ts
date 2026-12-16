@@ -122,6 +122,18 @@ describe("Streamable HTTP transport", () => {
     ).toBe(403);
   });
 
+  it("Loopback is always allowed", async () => {
+    const { port } = await start([
+      "--host",
+      "0.0.0.0",
+      "--allowed-hosts",
+      "music.lan",
+    ]);
+    expect(
+      (await raw(port, { headers: { host: "localhost:3000" } })).status,
+    ).toBe(200);
+  });
+
   it("Non-loopback bind without allowed hosts", async () => {
     const { port } = await start(["--host", "0.0.0.0"]);
     expect(stderr).toMatch(/--allowed-hosts/);
