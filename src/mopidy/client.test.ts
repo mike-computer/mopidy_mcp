@@ -244,6 +244,33 @@ describe("MopidyClient", () => {
       );
     });
 
+    it("sets mopidyType from the Mopidy error data type", async () => {
+      const { client, fake } = setup();
+      fake.goOnline();
+      fake.failNext("Application error", {
+        type: "TracklistFull",
+        message: "x",
+      });
+      const error = await client.call(getVersion).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MopidyServerError);
+      expect((error as MopidyServerError).mopidyType).toBe("TracklistFull");
+    });
+
+    it.each([
+      ["has no type", { message: "Backend failed" }],
+      ["has an empty type", { type: "", message: "x" }],
+    ])(
+      "leaves mopidyType undefined when the error data %s",
+      async (_name, data) => {
+        const { client, fake } = setup();
+        fake.goOnline();
+        fake.failNext("Application error", data);
+        const error = await client.call(getVersion).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(MopidyServerError);
+        expect((error as MopidyServerError).mopidyType).toBeUndefined();
+      },
+    );
+
     it("concurrent calls: one times out, the others are unaffected", async () => {
       const { client, fake } = setup({ callTimeoutMs: 2000 });
       fake.goOnline();

@@ -33,7 +33,14 @@ export class MopidyConnectionLostError extends MopidyError {
 
 export class MopidyServerError extends MopidyError {
   override name = "MopidyServerError";
-  constructor(readonly mopidyMessage: string) {
+  /**
+   * Mopidy's exception class name (`data.type`, for example `TracklistFull`).
+   * Detect a Mopidy error class by this field, never by parsing the message.
+   */
+  constructor(
+    readonly mopidyMessage: string,
+    readonly mopidyType?: string,
+  ) {
     super(
       `Mopidy rejected the request: ${mopidyMessage}. Check the arguments (for example that the URI exists and its backend is enabled) and retry.`,
     );

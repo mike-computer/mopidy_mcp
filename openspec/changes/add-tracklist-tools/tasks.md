@@ -10,7 +10,7 @@ Rules for every task:
 
 ## 1. Shared groundwork
 
-- [ ] 1.1 `MopidyServerError.mopidyType` (D-B, D10). In `src/mopidy/errors.ts` add the optional second constructor argument `mopidyType`. In `src/mopidy/client.ts` add `serverErrorType(error)` next to `serverErrorDetail`, and pass its result from `mapError`. No spec scenario of its own; it enables tracklist "Add to a full tracklist" (task 2.4). Verify with new cases in `src/mopidy/client.test.ts`:
+- [x] 1.1 `MopidyServerError.mopidyType` (D-B, D10). In `src/mopidy/errors.ts` add the optional second constructor argument `mopidyType`. In `src/mopidy/client.ts` add `serverErrorType(error)` next to `serverErrorDetail`, and pass its result from `mapError`. No spec scenario of its own; it enables tracklist "Add to a full tracklist" (task 2.4). Verify with new cases in `src/mopidy/client.test.ts`:
   - "sets mopidyType from the Mopidy error data type": `failNext("Application error", { type: "TracklistFull", message: "x" })` gives a `MopidyServerError` with `mopidyType === "TracklistFull"`.
   - "leaves mopidyType undefined when the error data has no type": data `{ message: "Backend failed" }` and data `{ type: "", message: "x" }`.
   - The existing "Mopidy error detail" tests pass unchanged (the message text is unchanged).
