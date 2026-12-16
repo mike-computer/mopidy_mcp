@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- MCP resources for Mopidy's current state: `mopidy://playback`, `mopidy://tracklist`, `mopidy://mixer` and `mopidy://playlists`. Each returns the same JSON as the matching read tool and is listed only when its toolset is enabled; all are available in read-only mode.
+- `notifications/resources/updated` driven by Mopidy events, at most once per resource every 250 ms, and for every resource when the connection to Mopidy comes up, reconnects or drops. Subscriptions work over stdio (`resources/subscribe`, or `subscriptions/listen` for 2026-07-28 clients) and over Streamable HTTP for 2026-07-28 clients; 2025-era HTTP clients can read the resources but get no subscriptions.
+
 ## [0.1.0] - 2026-12-16
 
 First release: an MCP server that lets AI agents control one Mopidy server over its JSON-RPC WebSocket API.
@@ -19,4 +26,5 @@ First release: an MCP server that lets AI agents control one Mopidy server over 
 - `playlists` toolset: `playlists_list`, `playlists_get`, `playlists_create`, `playlists_add_tracks`, `playlists_remove_tracks`, `playlists_delete`.
 - Distribution: npm package with provenance (`npx mopidy-mcp`), multi-arch Docker image `ghcr.io/mike-computer/mopidy-mcp` (amd64, arm64), and an MCP Registry entry `io.github.mike-computer/mopidy-mcp`.
 
+[0.2.0]: https://github.com/mike-computer/mopidy_mcp/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mike-computer/mopidy_mcp/releases/tag/v0.1.0

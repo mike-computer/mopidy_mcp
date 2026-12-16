@@ -1,6 +1,6 @@
 {
   "name": "mopidy-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server that lets AI agents control a Mopidy music server",
   "keywords": [
     "mcp",
