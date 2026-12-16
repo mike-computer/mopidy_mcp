@@ -43,11 +43,11 @@ Rules for every task:
 
 ## 6. Documentation and final check
 
-- [ ] 6.1 Update `README.md` (create it if missing) with install/run for stdio and HTTP, the configuration table matching `config.ts`, and the security notes (default loopback bind, warnings for open LAN access, `--allowed-hosts`). Verify every documented flag and env var exists in `config.ts`, checked by a test that parses the README table.
-- [ ] 6.2 Update `.env.example` with every env var from `config.ts`. Verify by diffing its keys against the zod schema keys (a test or script).
+- [x] 6.1 Update `README.md` (create it if missing) with install/run for stdio and HTTP, the configuration table matching `config.ts`, and the security notes (default loopback bind, warnings for open LAN access, `--allowed-hosts`). Verify every documented flag and env var exists in `config.ts`, checked by a test that parses the README table.
+- [x] 6.2 Update `.env.example` with every env var from `config.ts`. Verify by diffing its keys against the zod schema keys (a test or script).
 - [ ] 6.3 Manual smoke test against the dev Mopidy (`docker compose -f dev/mopidy/compose.yaml up -d`): run `pnpm inspect`, call `server_get_status`, and confirm `uriSchemes` lists the dev backends. Then stop Mopidy and confirm `connected:false`. This is optional and not required for completion. Record the result in the PR description.
-- [ ] 6.4 Remove the runtime packages that are now imported from `ignoreDependencies` in `knip.json`. Verify `pnpm knip` still passes with the list empty (or removed).
-- [ ] 6.5 Run `openspec validate add-server-bootstrap --strict` and the full test suite. Verify both pass, and that every spec scenario title appears in at least one test name (checked with a grep script over `specs/**/spec.md` and `test/`, `src/**/*.test.ts`).
+- [x] 6.4 Remove the runtime packages that are now imported from `ignoreDependencies` in `knip.json`. Verify `pnpm knip` still passes with the list empty (or removed).
+- [x] 6.5 Run `openspec validate add-server-bootstrap --strict` and the full test suite. Verify both pass, and that every spec scenario title appears in at least one test name (checked with a grep script over `specs/**/spec.md` and `test/`, `src/**/*.test.ts`).
 
 ## Workflow follow-up
 

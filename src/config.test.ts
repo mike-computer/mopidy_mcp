@@ -89,6 +89,18 @@ describe("loadConfig", () => {
     expect(config.transport).toBe("http");
   });
 
+  it("Empty env var", () => {
+    const config = loadConfig([], {
+      MOPIDY_URL: "",
+      MOPIDY_MCP_TRANSPORT: "",
+      MOPIDY_MCP_PORT: "",
+      MOPIDY_MCP_TOOLSETS: "",
+      MOPIDY_MCP_READ_ONLY: "",
+      MOPIDY_MCP_CALL_TIMEOUT_MS: "",
+    });
+    expect(config).toEqual(loadConfig([], {}));
+  });
+
   it("treats an empty token as unset", () => {
     expect(loadConfig([], { MOPIDY_MCP_TOKEN: "" }).token).toBeUndefined();
   });

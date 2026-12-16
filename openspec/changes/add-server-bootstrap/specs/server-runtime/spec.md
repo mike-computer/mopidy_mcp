@@ -26,6 +26,10 @@ The server SHALL read its configuration from CLI flags and environment variables
 - **WHEN** the server starts with no flags and no related env vars
 - **THEN** it uses stdio, connects to `ws://localhost:6680/mopidy/ws`, binds HTTP (if selected) to `127.0.0.1:3000`, uses a 15000 ms call timeout, is not read-only and enables every toolset
 
+#### Scenario: Empty env var
+- **WHEN** a setting's env var is set to an empty string, e.g. `MOPIDY_MCP_TOOLSETS=`
+- **THEN** the setting takes its default value, as if the variable were unset
+
 #### Scenario: Flag overrides env
 - **GIVEN** `MOPIDY_MCP_TRANSPORT=stdio`
 - **WHEN** the server starts with `--transport http`

@@ -31,7 +31,7 @@ export class ConfigError extends Error {
 }
 
 /** Setting key -> CLI flag (if any) and env var; also used to label errors. */
-const SETTINGS = {
+export const SETTINGS = {
   mopidyUrl: { flag: "mopidy-url", env: "MOPIDY_URL" },
   transport: { flag: "transport", env: "MOPIDY_MCP_TRANSPORT" },
   host: { flag: "host", env: "MOPIDY_MCP_HOST" },
@@ -137,7 +137,9 @@ export function loadConfig(
 
   const raw: Record<string, unknown> = {};
   for (const [key, { flag, env: envName }] of Object.entries(SETTINGS)) {
-    raw[key] = (flag === undefined ? undefined : flags[flag]) ?? env[envName];
+    // An empty env var (common in compose files and .env templates) means "unset".
+    const envValue = env[envName] === "" ? undefined : env[envName];
+    raw[key] = (flag === undefined ? undefined : flags[flag]) ?? envValue;
   }
 
   const result = schema.safeParse(raw);

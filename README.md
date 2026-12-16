@@ -1,0 +1,75 @@
+# mopidy-mcp
+
+An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
+
+> Status: early development. The server runs and exposes `server_get_status`; playback, tracklist, library, mixer and playlist tools are coming.
+
+## Requirements
+
+- Node.js 24 or newer
+- A running Mopidy server with the HTTP frontend enabled (default `ws://localhost:6680/mopidy/ws`)
+
+## Usage
+
+### stdio (default)
+
+Add it to your MCP client, for example Claude Desktop's `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "mopidy": {
+      "command": "npx",
+      "args": ["-y", "mopidy-mcp"],
+      "env": { "MOPIDY_URL": "ws://localhost:6680/mopidy/ws" }
+    }
+  }
+}
+```
+
+### Streamable HTTP
+
+```bash
+MOPIDY_MCP_TOKEN=change-me npx mopidy-mcp --transport http --host 0.0.0.0 --port 3000 --allowed-hosts music.lan
+```
+
+The MCP endpoint is `http://<host>:<port>/mcp`. Clients send `Authorization: Bearer <token>` when a token is set.
+
+The server starts even when Mopidy is down, reconnects automatically, and reports connection problems as tool errors.
+
+## Configuration
+
+Flags take precedence over environment variables.
+
+| Flag                | Environment variable         | Default                         | Description                                                                                                      |
+| ------------------- | ---------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--mopidy-url`      | `MOPIDY_URL`                 | `ws://localhost:6680/mopidy/ws` | Mopidy WebSocket endpoint (`ws://` or `wss://`).                                                                 |
+| `--transport`       | `MOPIDY_MCP_TRANSPORT`       | `stdio`                         | `stdio` or `http`.                                                                                               |
+| `--host`            | `MOPIDY_MCP_HOST`            | `127.0.0.1`                     | HTTP bind address. Use `0.0.0.0` for LAN access.                                                                 |
+| `--port`            | `MOPIDY_MCP_PORT`            | `3000`                          | HTTP port.                                                                                                       |
+| (env only)          | `MOPIDY_MCP_TOKEN`           | unset                           | Bearer token required on HTTP requests. Unset means open access. Env-only so it never shows up in process lists. |
+| `--allowed-hosts`   | `MOPIDY_MCP_ALLOWED_HOSTS`   | empty                           | Comma-separated host names clients use to reach the server (checked against `Host` and `Origin`).                |
+| `--read-only`       | `MOPIDY_MCP_READ_ONLY`       | `false`                         | Expose only tools that do not change Mopidy state.                                                               |
+| `--toolsets`        | `MOPIDY_MCP_TOOLSETS`        | all                             | Comma-separated subset of `playback, tracklist, library, mixer, playlists, server`. `server` is always enabled.  |
+| `--call-timeout-ms` | `MOPIDY_MCP_CALL_TIMEOUT_MS` | `15000`                         | Fail a Mopidy request that gets no answer within this time.                                                      |
+
+## Security
+
+- HTTP binds to `127.0.0.1` by default, and only `localhost` Host headers are accepted (DNS-rebinding protection).
+- For LAN access, bind to `0.0.0.0` **and** set `--allowed-hosts` to the names or IPs clients use. Without it the server logs a warning and does not validate `Host`.
+- Without `MOPIDY_MCP_TOKEN` anyone who can reach the port can control Mopidy; the server logs a warning. Use a token, and put a reverse proxy in front for TLS.
+- Browser requests carrying an `Origin` header outside the allowed hosts are rejected.
+
+## Tools
+
+| Tool                | Toolset  | Read-only | Description                                                            |
+| ------------------- | -------- | --------- | ---------------------------------------------------------------------- |
+| `server_get_status` | `server` | yes       | Connection state, Mopidy version, and URI schemes of enabled backends. |
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for commands, the OpenSpec workflow and code rules, and `dev/mopidy/` for a dockerized Mopidy to test against.
+
+## License
+
+[MIT](LICENSE)
