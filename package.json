@@ -11,7 +11,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.12",
+    "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",

@@ -21,7 +21,7 @@ jobs:
       matrix:
         # Minimum supported Node (package.json engines) and the latest LTS; identical today,
         # they diverge once a newer LTS ships.
-        node: ["26", "lts/*"]
+        node: ["24", "lts/*"]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
