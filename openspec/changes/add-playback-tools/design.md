@@ -99,7 +99,7 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
   - **With consume on** (round 1, reviewer finding 3, re-checked here): playing tlid 24 in `[7, 24, 25]`, `set_consume(true)`, then `stop`. Result: `stopped`, `get_current_tlid=null`, tracklist `[7, 25]`, version 35 to 36. Consume was then set back to `false`.
 - **Consume mode** (source, `_playback.py` and `_tracklist.py`): `_trigger_track_playback_ended` calls `tracklist._mark_played(current)`, which removes the entry when consume is on. It fires on every stream change while a track plays (`_on_stream_changed`) and at the end of a stream. It is skipped only when the `_previous` flag is set, which `previous()` sets. So these remove the track that was playing:
   - `play` of another track (or the same tlid) while one plays
-  - `next` while playing
+  - `next` while playing or paused. A paused skip also changes the current track through `_on_stream_changed` (`_change` with `PAUSED` calls the backend's `pause`, and the new stream prerolls), so the old track is marked played. Only a stopped skip sets the current track directly, without consuming (review of PR #18, finding 3).
   - `stop` while playing or paused
   - `seek` past the end, because Mopidy then calls `next()` (`playback_seek` refuses that, D7)
   - the natural end of a track
@@ -115,7 +115,9 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
   - Beyond the length (999999 on a 30 s track): Mopidy calls `next()` and returns `true`. The next track started (311 ms, and 442 ms in the clean re-run).
   - Track with `length: null`: `false` (source: `seek` returns `False` when `track.length is None`).
   - A negative position is clamped to 0, and a float or string is a `ValidationError`.
+- **Slow commands block every call** (review of PR #18, finding 1): Mopidy serves JSON-RPC synchronously, so `play`, `next` and `previous` answer only after the backend's `change_track` returns. For YouTube that took 9.5 to 14.1 s on the dev server, close to the 15 s default call timeout, and every other request waits behind it.
 - **`next` / `previous`**
+  - During a skip, `get_current_tl_track` keeps returning the old track, in the old state, until the new stream starts (`_on_stream_changed` sets the current track). A slow stream, or repeat wrapping onto the same unplayable track, therefore leaves the old track current and `playing` after the command (review of PR #18, finding 2).
   - Keep the state: playing stays playing, paused stays paused at 0, stopped stays stopped but the selected track changes.
   - With no current track, `next` and `previous` do nothing.
   - `next` at the last track with repeat off: stops and clears the current track (`get_current_tlid` is `null`, position 0). This was re-checked in the clean run (tlid 16, the last of `[7, 15, 16]`).
@@ -210,12 +212,12 @@ Mopidy 4's `play` has no `tl_track` param, unlike Mopidy 3 and the mopidy.js `.d
   1. One `client.call` runs `Promise.all([playback.getState(), tracklist.getLength()])`.
   2. If the length is 0, throw `emptyTracklistError("play")` (E1, D11). This is checked before the state, so a phantom `paused` state on an empty tracklist also gets E1.
   3. If the state is `playing`, return `readStatus` with no play command. This avoids Mopidy's restart (Context) and makes the call idempotent in the common case.
-  4. Otherwise `playback.play()` (sent as `{}`), then `waitForStatus(client, (s) => s.state === "playing")` (D4).
+  4. Otherwise `playback.play()` (sent as `{}`) with the command timeout (P3), then `waitForStatus(client, (s) => s.state === "playing")` (D4).
   5. Done: return the status. Not done: throw E3 (`playFailedError(undefined, status)`).
 - **With `tlid`**:
   1. One `client.call` runs `Promise.all([tracklist.index(tlid), playback.getCurrentTlTrack()])`. The TlTrack gives `beforeTlid` (its `tlid`, or `null`).
   2. If the index is `null`, throw `notInTracklistError("play", [tlid])` (E2). Without this check Mopidy would play a different track (Context). `index` is used rather than `filter`, because the tracklist façade already has it and it returns one number instead of the entry.
-  3. `playback.play(tlid)` (sent as `{ tlid }`). This restarts the track if it is already current, which is the documented meaning of "play this track".
+  3. `playback.play(tlid)` (sent as `{ tlid }`) with the command timeout (P3). This restarts the track if it is already current, which is the documented meaning of "play this track".
   4. `waitForStatus(client, (s) => s.state === "playing" && s.track?.tlid === tlid)`.
   5. **After the wait** (reviewer finding 1):
      - Done: return the status.
@@ -264,19 +266,20 @@ Errors from a read propagate.
 
 - **Input** `{}`. **Hints**: not read-only, non-destructive, not idempotent.
 - **Steps**:
-  1. One `client.call` runs `Promise.all([playback.getState(), playback.getCurrentTlTrack(), tracklist.getNextTlid()])` (`getPreviousTlid` for previous). The state is `beforeState`, and the next (previous) tlid is `expectedTlid`.
+  1. One `client.call` runs `Promise.all([playback.getState(), playback.getCurrentTlTrack(), tracklist.getNextTlid()])` (`getPreviousTlid` for previous). The state is `beforeState`, the current track's tlid is `beforeTlid`, and the next (previous) tlid is `expectedTlid`.
   2. If the current track is null, throw E5. Mopidy would do nothing, and `get_next_tlid` misleadingly reports the first track (Context).
   3. If `expectedTlid` is null, throw E6 (E7). Mopidy would stop playback and clear the current track. That is rarely what "next" means, and `playback_stop` exists for it.
-  4. Send `next` (`previous`), then `waitForStatus(client, (s) => s.track?.tlid === expectedTlid && s.state === beforeState)`.
+  4. Send `next` (`previous`) with the command timeout (P3), then `waitForStatus(client, (s) => s.track?.tlid === expectedTlid && s.state === beforeState)`.
   5. **After the wait** (reviewer finding 5):
      - Done: return the status.
      - Not done, and the status has no `track` or `status.state !== beforeState`: throw E10 (`skipFailedError`). This is the live "onto an unplayable last track" case, where Mopidy ends `stopped` with no current track.
-     - Not done otherwise (a track, same state, another tlid): return the status. Mopidy skipped an unplayable track and moved on to a later playable one, which the result shows.
+     - Not done, `status.track?.tlid === beforeTlid` and `expectedTlid !== beforeTlid` (same state): throw E11 (`skipNotStartedError`). Mopidy keeps the old track current until the new stream starts (Context), so this is a slow stream or a skip that wrapped back onto the same unplayable track, and reporting it as success would tell the agent the skip happened (review of PR #18, finding 2). When `expectedTlid === beforeTlid` (previous with repeat, random or consume on restarts the track), the old tlid is the expected one and the wait already reported it done.
+     - Not done otherwise (a track, same state, a tlid other than `beforeTlid` and `expectedTlid`): return the status. Mopidy skipped an unplayable track and moved on to a later playable one, which the result shows.
 - `beforeState` is part of the done condition because next and previous keep the state (Context). A paused skip is not done until the new track is current *and* paused again.
 - **Repeat, random and consume** need no special code. Mopidy's `get_next_tlid` / `get_previous_tlid` already apply them: with repeat on, next wraps and previous returns the current track, which restarts it. The tool trusts those answers.
 - **Alternative considered: let next/previous run off the end as Mopidy does.** Rejected for the silent clearing of the current track. An agent that wants to stop says so with `playback_stop`.
 - **Descriptions** (draft):
-  - "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off, and when the next track cannot be played. With consume on, Mopidy removes the track you skip from the tracklist if it was playing."
+  - "Skip to the next track in the tracklist, keeping the playing, paused or stopped state. Respects the repeat and random options (tracklist_set_options). Fails instead of stopping when the current track is the last one and repeat is off, and when the next track cannot be played. With consume on, Mopidy removes the track you skip from the tracklist if it was playing or paused."
   - "Go back to the previous track in the tracklist, keeping the playing, paused or stopped state. With repeat, random or consume on, Mopidy restarts the current track instead. Fails at the first track when those options are off (use playback_seek with positionMs 0 to restart the track), and when the previous track cannot be played."
 
 ### D7. `playback_seek`
@@ -316,7 +319,7 @@ Errors from a read propagate.
 - **`destructiveHint: false` for every playback tool**, including `stop`, `next` and `play`. None of them deletes or overwrites user data by itself; they change transient playback state that the next call can restore.
 - **Consume mode** (reviewer finding 3, Context): with consume on, Mopidy removes the track that was playing from the tracklist on:
   - `play` while another track plays (`playback_play` with a tlid, and Mopidy's own restart, which `playback_play` without a tlid never sends while playing)
-  - `next` while playing
+  - `next` while playing or paused (review of PR #18, finding 3)
   - `stop` while playing or paused
   - `seek` past the end, which `playback_seek` refuses (D7)
 
@@ -358,7 +361,7 @@ Errors from a read propagate.
 
 ### D11. Errors
 
-All new playback failures use the classes that exist after `add-tracklist-tools`. This change adds no error class, no builder and nothing else to `src/mopidy/errors.ts` (D-A).
+All new playback failures use the classes that exist after `add-tracklist-tools`, except the command timeout T1 (P3). This change adds no error class, no builder and nothing else to `src/mopidy/errors.ts` (D-A).
 
 - **Reused builders** (D-A):
   - E1: `emptyTracklistError("play")`, text `Cannot play: the tracklist is empty. Add tracks with tracklist_add first.`
@@ -366,7 +369,8 @@ All new playback failures use the classes that exist after `add-tracklist-tools`
 - **Playback-only preconditions** (E3-E10): `new MopidyPreconditionError(operation, reason, nextStep)` with the fixed wording below. They are built by small functions that are local to `src/tools/playback.ts` and not exported (`playFailedError`, `skipFailedError`, ...), so the wording exists once.
   - **Alternative considered: playback builders in `src/mopidy/errors.ts`**, like the tracklist ones. Rejected: the lead's D-A reserves builders for tracklist cases, and no other change needs these messages.
 - **Unsupported operations** (U1-U3): `MopidyUnsupportedError` (library S6), because no backend in scope can do it ("Mopidy cannot ...").
-- **`describeStatus(status)`** (local helper for E3 and E10): `playing tlid <n>` / `paused in tlid <n>` / `stopped with tlid <n> selected`, or `<state> with no current track`.
+- **Command timeout** (T1, P3): `PlaybackCommandTimeoutError`, a `MopidyTimeoutError` subclass local to `src/tools/playback.ts`, so the registry maps it like any `MopidyError` and the timeout stays a timeout by type. Only its message differs. It is local because no other tool needs the wording (as for E3-E11).
+- **`describeStatus(status)`** (local helper for E3, E10 and E11): `playing tlid <n>` / `paused in tlid <n>` / `stopped with tlid <n> selected`, or `<state> with no current track`.
 
 Tool names come from this change, `add-library-tools` (`library_search`) and `add-tracklist-tools` (`tracklist_add`, `tracklist_list`, `tracklist_set_options`):
 
@@ -382,9 +386,12 @@ Tool names come from this change, `add-library-tools` (`library_search`) and `ad
 | E8 | local | `seek` | `no track is playing or paused` | `Start playback with playback_play, then seek.` |
 | E9 | local | `seek to <positionMs> ms` | `the current track is <length> ms long` | `Pass a positionMs from 0 to <length>, or use playback_next to skip the track.` |
 | E10 | `skipFailedError(operation, expectedTlid, status)` | `skip to the next track` / `go back to the previous track` | `Mopidy could not play tlid <expected> and is now <describeStatus>; the track is probably unplayable on its backend` | `Call tracklist_list to see the remaining tracks, then playback_play with the tlid of the one to play.` |
+| E11 | `skipNotStartedError(operation, expectedTlid, status)` | `skip to the next track` / `go back to the previous track` | `3 s after the <next\|previous> command Mopidy is <describeStatus>, so tlid <expected> did not start; it may be buffering or unplayable on its backend` | `Check playback_get_status in a few seconds. If it still does not show tlid <expected>, call playback_stop, then playback_play with a tlid from tracklist_list.` |
 | U1 | `MopidyUnsupportedError` | `seek in <uri>` | `the track has no known duration, as with live streams` | `Use playback_next or playback_play to change tracks instead.` |
 | U2 | `MopidyUnsupportedError` | `seek in <uri>` | `its backend reported that the seek failed` | `Retry once; if it fails again, restart the track with playback_play and its tlid.` |
 | U3 | `MopidyUnsupportedError` | `pause <uri>` | `its backend did not pause it (playback is still <state>)` | `Use playback_stop instead.` |
+
+T1 (`PlaybackCommandTimeoutError(command, timeoutMs)`, P3) has the text `Mopidy did not respond to the <play|next|previous> command within <timeoutMs> ms. It may still have been applied: streams such as YouTube can take long to resolve, so the track may still start. Wait a few seconds, then call playback_get_status. Do not repeat the command: calling playback_play with the same tlid again would restart the track.`
 
 - **Why E3 names `playback_stop` first** (reviewer finding 1): after a failed play, Mopidy may still report `playing` with the old tlid, and it keeps the failed track as its hidden pending track (Context). Stopping makes the reported state honest, and `playback_play` with a tlid is the only command that replaces the pending track. `playback_play` without a tlid would retry the failed track, which the message says.
 - **Why E3 also names `playback_get_status`**: the same error covers a slow stream that is still buffering after 3 s. Checking first keeps the agent from stopping a stream that is about to start.
@@ -405,7 +412,8 @@ These extend the files of `add-library-tools` (S-numbers) and `add-tracklist-too
   - playback methods added to `src/mopidy/playback.ts` (D10)
   - `getNextTlid` and `getPreviousTlid` added to `src/mopidy/tracklist.ts`
   - new `src/mopidy/history.ts` (`historyApi`)
-- **Errors**: none added (D11).
+- **Errors**: none added to `src/mopidy/errors.ts` (D11).
+- **`MopidyClient.call(request, options?)`** in `src/mopidy/client.ts` (review of PR #18, finding 1): an optional `{ timeoutMs }` replaces the client's call timeout for that one request. Without it, nothing changes. Later changes may use it for other commands that block in Mopidy; the bounded wait for the connection is unaffected.
 - **Library S7 / D-C `test/helpers/fake-mopidy.ts`**:
   - added to the existing `fake.playback`: `play`, `pause`, `stop`, `next`, `previous`, `seek`, `getState`, `getTimePosition`, `getStreamTitle` (`getCurrentTlTrack` is already there)
   - added to the existing `fake.tracklist`: `getNextTlid`, `getPreviousTlid` (`getLength` and `index` are already there)
@@ -427,7 +435,7 @@ Rows P1-P4 reuse the bootstrap client behaviour, as library L1-L4 do, and are te
 |---|---|---|
 | P1 | Mopidy offline | Every playback tool waits up to 5 s, then returns `isError` with the offline message naming the Mopidy URL. Nothing is sent, because the precondition read fails first |
 | P2 | Reconnect during a call | Connection back within 5 s: the call proceeds. Socket closes while a command is pending: "connection lost, outcome unknown", with no resend (`play`, `next` and `previous` are not idempotent). The message tells the agent to check the state, which `playback_get_status` does. Tested with `hangOn` on the command itself |
-| P3 | Call timeout | `isError` timeout after `callTimeoutMs` with "may still have been applied", and the command is not resent. YouTube `play` blocked for 9.5 s on the dev server, under the 15 s default. With a lower `--call-timeout-ms`, slow starts time out but still start |
+| P3 | Call timeout | Reads use `callTimeoutMs` and return the bootstrap timeout error. The `play`, `next` and `previous` **commands** use `Math.max(config.callTimeoutMs, 45_000)` through the `call` override (`COMMAND_TIMEOUT_MS`), because Mopidy answers them only after `change_track`, which took 9.5 to 14.1 s for YouTube (Context). 45 s + the 3 s wait (D4) + the reads stays under the usual 60 s MCP request timeout. A command that still times out returns T1 (D11) instead of the generic message: it keeps "may still have been applied", says that streams can take long to resolve so the track may still start, tells the agent to wait a few seconds and call `playback_get_status`, and warns that `playback_play` with the same tlid would restart the track. The command is never resent. The generic message's "check the state before you retry" led agents to retry, which restarts the stream (review of PR #18, finding 1) |
 | P4 | Mopidy JSON-RPC error | `isError` `MopidyServerError` with type and detail (library D8). Zod rules out the known `ValidationError`s (`tlid` < 1, non-integer `time_position`) |
 | P5 | Unknown URI | Not applicable: no playback tool takes a URI. The counterpart is an unknown tlid: E2, with no play command sent |
 | P6 | Backend does not support the operation | Seek in a track without a known duration (live stream, `length: 0` placeholder): U1. Backend reports seek failure: U2. Backend does not pause: U3. Track cannot be played: see P11 and P18 |
@@ -442,13 +450,14 @@ Rows P1-P4 reuse the bootstrap client behaviour, as library L1-L4 do, and are te
 | P15 | A status read fails during the D4 wait | Its typed error (offline, timeout, connection lost) is returned. The command itself was already applied, and the message says to check the state |
 | P16 | Unexpected Mopidy value (a new state string, a non-integer position) | Output validation fails, giving the registry's unexpected-error result with details on stderr. Not expected on Mopidy 4 (`validation.PLAYBACK_STATES`, `DurationMs` is an int) |
 | P17 | Play of an unplayable track while another plays | Mopidy keeps reporting `playing` with the old tlid and a frozen position. `playback_play` with a tlid compares the current tlid with the one before the command and returns E3 after 3 s, naming `playback_stop` then `playback_play` with another tlid (D3) |
-| P18 | Next or previous onto an unplayable track | With nothing playable after (before) it, Mopidy ends `stopped` with no current track: E10 (D6). With a playable track after it, Mopidy skips to that one and the result shows it |
+| P18 | Next or previous onto an unplayable track | With nothing playable after (before) it, Mopidy ends `stopped` with no current track: E10 (D6). With a playable track after it, Mopidy skips to that one and the result shows it. When the old track is still current after the wait (slow stream, or repeat wrapping onto the same unplayable track): E11 (D6) |
 | P19 | Hidden pending track after a failed play (Context) | Not visible in any getter. `play` without a tlid, `next` and `previous` would start from it; `stop` does not clear it. E3 tells the agent to stop and play by tlid, which replaces it. A precondition check would need a Mopidy API that does not exist |
 | P20 | Consume mode on | `play` while playing, `next` while playing and `stop` remove the track that was playing (D9). Each tool returns the status read after the action, so a stop shows no `track`. Not an error. `tracklist_*` tools report the removal as a version step (tracklist D11) |
 
 ## Risks / Trade-offs
 
 - **[Precondition reads add requests]** Every control tool except stop makes one extra round trip, and the status read after the action is one more `client.call`. This is accepted: each is a local WebSocket request, and the reads prevent Mopidy's silent misbehaviour (Context).
+- **[Slow commands block other calls]** Mopidy serves one request at a time, so while a 14 s YouTube `play` runs, other tools' reads wait behind it and can hit the 15 s call timeout. Only the three commands get the longer timeout (P3); raising it for every request would make a hung Mopidy slow to report everywhere.
 - **[3 s wait can be too short]** A stream that takes longer to buffer gives E3 although it starts later. The message says it may still be buffering and to check again. Raising the window would make every truly failed start slower.
 - **[Restart of the current track is trusted]** `playback_play` with the current tlid succeeds as soon as that tlid is `playing` (D3). A failed restart would look like success. Not observed, and no reliable signal exists without events.
 - **[Race between check and command]** See P14. The worst case is Mopidy's own behaviour, which the check was meant to avoid. It cannot be ruled out without server-side support.

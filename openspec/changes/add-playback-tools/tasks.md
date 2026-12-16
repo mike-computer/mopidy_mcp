@@ -122,6 +122,14 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   Record each call and its result in the PR description.
 - [x] 4.3 Run `openspec validate add-playback-tools --strict` and `pnpm check`. Verify that both pass, and paste their output into the PR description.
 
+## 5. Review fixes (PR #18)
+
+- [ ] 5.1 Add an optional `{ timeoutMs }` override to `MopidyClient.call` (design.md "Additions to the shared conventions"). Without it the behaviour is unchanged. Verify in `src/mopidy/client.test.ts` that the override replaces the call timeout for that request only.
+- [ ] 5.2 Send the play, next and previous commands with `Math.max(config.callTimeoutMs, 45_000)`, and map a command `MopidyTimeoutError` to T1 (design.md P3, D11). Verify with tests for "Play command slower than the call timeout", "Play command that times out on a slow stream" and "Play that times out is not retried" (now after the command timeout), plus a next command timeout.
+- [ ] 5.3 Fail a skip that leaves the old track current with E11 (design.md D6 step 5). Verify with a test for "Next while the old track stays current".
+- [ ] 5.4 Say "if it was playing or paused" in the `playback_next` consume caveat (design.md D6, D9), and update `test/__snapshots__/tools.json` through its update path.
+- [ ] 5.5 Run `openspec validate add-playback-tools --strict` and `pnpm check`.
+
 ## Workflow follow-up
 
 - Review the diff against the specs (`/code-review` or the code-reviewer subagent), then `openspec verify` if available.

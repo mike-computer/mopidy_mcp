@@ -22,7 +22,7 @@ The `playback` toolset SHALL contain:
 - **THEN** the eight playback tools carry exactly the `readOnlyHint`, `destructiveHint` and `idempotentHint` values this requirement lists
 
 ### Requirement: Consume mode is stated in the tool descriptions
-The descriptions of `playback_play`, `playback_stop` and `playback_next` SHALL state that, with the tracklist option consume on, Mopidy removes the track that was playing from the tracklist.
+The descriptions of `playback_play`, `playback_stop` and `playback_next` SHALL state that, with the tracklist option consume on, Mopidy removes the track that was playing (for `playback_stop` and `playback_next`, playing or paused) from the tracklist.
 
 #### Scenario: Play, stop and next descriptions warn about consume mode
 - **WHEN** a client lists tools with default configuration
@@ -128,17 +128,33 @@ When the 3-second wait ends without playback having started, `playback_play` wit
 - **THEN** the result has `isError: true`, says playback did not start, and names `playback_stop`
 
 ### Requirement: Play outcome is unknown after a timeout or a dropped connection
-When the play command times out or the connection drops while it is pending, `playback_play` SHALL return the timeout or connection-lost error and SHALL NOT resend the command.
+When the play, next or previous command times out or the connection drops while it is pending, `playback_play`, `playback_next` and `playback_previous` SHALL return the timeout or connection-lost error and SHALL NOT resend the command.
 
 #### Scenario: Play that times out is not retried
 - **GIVEN** Mopidy answers the status reads but does not answer the play command
-- **WHEN** `playback_play` is called and the call timeout elapses
+- **WHEN** `playback_play` is called and the command timeout elapses
 - **THEN** the result has `isError: true`, says the operation may still have been applied, and exactly one play command was sent
 
 #### Scenario: Play while Mopidy is offline
 - **GIVEN** Mopidy is unreachable
 - **WHEN** `playback_play` is called
 - **THEN** after the bounded wait the result has `isError: true` with the offline message, and nothing is sent to Mopidy
+
+### Requirement: Playback commands wait for slow streams
+Mopidy answers the play, next and previous commands only after the backend has resolved the new track, which takes several seconds for streams such as YouTube. `playback_play`, `playback_next` and `playback_previous` SHALL wait for that command for the configured call timeout or 45 seconds, whichever is longer. Their other requests SHALL keep the configured call timeout.
+
+#### Scenario: Play command slower than the call timeout
+- **GIVEN** the call timeout is 15000 ms, tlid 6 is in the tracklist, and Mopidy answers the play command after 20 seconds and then reports `playing` tlid 6
+- **WHEN** `playback_play` is called with `tlid: 6`
+- **THEN** the result has `state: "playing"` and the track with tlid 6, without `isError`
+
+### Requirement: Playback command timeout warns against a restart
+When the play, next or previous command times out, the error SHALL say that the operation may still have been applied and that streams such as YouTube can take long to resolve, so the track may still start. It SHALL tell the agent to wait a few seconds, then call `playback_get_status`, and warn that `playback_play` with the same tlid would restart the track.
+
+#### Scenario: Play command that times out on a slow stream
+- **GIVEN** the call timeout is 15000 ms, tlid 6 is in the tracklist, and Mopidy does not answer the play command
+- **WHEN** `playback_play` is called with `tlid: 6` and 45 seconds elapse
+- **THEN** the result has `isError: true`, says the operation may still have been applied and the track may still start, tells the agent to wait and call `playback_get_status`, warns that `playback_play` with the same tlid would restart the track, and exactly one play command was sent
 
 ### Requirement: Pause
 `playback_pause` SHALL take no input. It SHALL pause when playing, SHALL return the status without sending a pause command when already paused, and SHALL fail with `isError: true` without sending a pause command when stopped. If playback is not paused after the command, it SHALL fail with an unsupported-operation error that suggests `playback_stop`.
@@ -231,6 +247,14 @@ When, after the next (or previous) command and the 3-second wait, Mopidy reports
 - **GIVEN** Mopidy is paused in tlid 31 and reports tlid 30 as the previous track, and after the previous command it reports `stopped` with no current track
 - **WHEN** `playback_previous` is called
 - **THEN** the result has `isError: true`, names tlid 30, suggests `tracklist_list` and `playback_play` with a tlid, and exactly one previous command was sent
+
+### Requirement: Skip that leaves the old track current fails
+When, after the next (or previous) command and the 3-second wait, Mopidy still reports the track from before the command as current in the same state, and the expected track was a different one, `playback_next` (`playback_previous`) SHALL fail with `isError: true`. The message SHALL name the track that did not start, say it may be buffering or unplayable, and suggest `playback_get_status`, then `playback_stop` and `playback_play` with a tlid.
+
+#### Scenario: Next while the old track stays current
+- **GIVEN** Mopidy is playing tlid 10 and reports tlid 11 as the next track, and after the next command it keeps reporting `playing` tlid 10 for more than 3 seconds
+- **WHEN** `playback_next` is called
+- **THEN** the result has `isError: true`, names tlid 11, says it may be buffering or unplayable, suggests `playback_get_status`, `playback_stop` and `playback_play` with a tlid, and exactly one next command was sent
 
 ### Requirement: Seek
 `playback_seek` SHALL take `positionMs`, an integer from 0 to 86400000, and SHALL seek in the current track only when that track is playing or paused and has a known positive duration of at least `positionMs`. It SHALL return the status read after the seek.
