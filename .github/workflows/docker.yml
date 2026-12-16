@@ -1,0 +1,53 @@
+name: Docker
+
+# Builds the container image on pull requests without pushing it, natively on
+# amd64 and arm64 (the platforms release.yml publishes), and smoke-tests it.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig*.json
+      - src/**
+      - .github/workflows/docker.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: docker build (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: mopidy-mcp:ci
+          cache-from: type=gha,scope=${{ matrix.runner }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.runner }}
+      - name: Smoke-test the image
+        run: |
+          # Runs as non-root and carries the label the MCP Registry checks.
+          test "$(docker inspect -f '{{.Config.User}}' mopidy-mcp:ci)" = node
+          expected="$(node -p 'require("./package.json").mcpName')"
+          actual="$(docker inspect -f '{{index .Config.Labels "io.modelcontextprotocol.server.name"}}' mopidy-mcp:ci)"
+          test "$actual" = "$expected" || { echo "label $actual != $expected"; exit 1; }
+          # An invalid flag must fail fast with a config error: proves the entrypoint and runtime imports.
+          if out="$(docker run --rm mopidy-mcp:ci --transport nope 2>&1)"; then echo "expected failure"; exit 1; fi
+          echo "$out"
+          echo "$out" | grep -q "transport"
