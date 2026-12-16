@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets AI agents control a [Mopidy](https://mopidy.com) music server. It talks to one Mopidy instance over its JSON-RPC WebSocket API and works with every Mopidy backend you have enabled (local files, YouTube, Spotify, SoundCloud, …). Backends are discovered at runtime.
 
-> Status: early development. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `playback` tools (status, play, pause, stop, next, previous, seek, history), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete).
+> Status: 0.1.0, the first release; tool names and inputs may still change before 1.0. The server exposes `server_get_status`, the `library` tools (browse, search, look up, images), the `tracklist` tools (list, add, remove, clear, move, shuffle, options), the `playback` tools (status, play, pause, stop, next, previous, seek, history), the `mixer` tools (volume and mute) and the `playlists` tools (list, get, create, add and remove tracks, delete).
 
 ## Requirements
 
@@ -116,7 +116,7 @@ Flags take precedence over environment variables.
 | `playback_get_status`     | `playback`  | yes       | State, current track with tlid, position and stream title.                                           |
 | `playback_play`           | `playback`  | no        | Play a track by tlid, or resume or start the tracklist; waits for playback to start.                 |
 | `playback_pause`          | `playback`  | no        | Pause playback, keeping the position.                                                                |
-| `playback_stop`           | `playback`  | no        | Stop playback; with consume on, Mopidy removes the stopped track.                                    |
+| `playback_stop`           | `playback`  | no        | Stop playback; with consume on, Mopidy may remove the stopped track.                                 |
 | `playback_next`           | `playback`  | no        | Skip to the next track, keeping the state; fails at the end instead of stopping.                     |
 | `playback_previous`       | `playback`  | no        | Go back to the previous track, keeping the state; fails at the start.                                |
 | `playback_seek`           | `playback`  | no        | Seek within the current track while playing or paused.                                               |
