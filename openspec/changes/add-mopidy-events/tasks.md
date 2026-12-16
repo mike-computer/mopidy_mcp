@@ -74,7 +74,7 @@ All tests live in `src/resources/updates.test.ts`. A listener registered with `u
   - "Unknown Mopidy event is ignored": also assert nothing on stderr
   - "Events of a disabled toolset send no notification": `--toolsets mixer`
   - "Events cause no Mopidy requests": all 14 events, then 250 ms; `fake.sent` is empty
-- [ ] 4.3 Add value deduplication for `volume_changed` / `mute_changed`, notification on connection changes via `client.onConnectionChange`, and `close()` (design D5, D6, D9). Verify with tests for state-resources:
+- [x] 4.3 Add value deduplication for `volume_changed` / `mute_changed`, notification on connection changes via `client.onConnectionChange`, and `close()` (design D5, D6, D9). Verify with tests for state-resources:
   - "Repeated volume event sends no notification"
   - "Mixer value memory is reset by a reconnect"
   - "Reconnect notifies every resource"

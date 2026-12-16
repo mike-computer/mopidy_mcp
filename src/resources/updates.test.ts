@@ -263,3 +263,146 @@ describe("ignored events", () => {
     expect(fake.sent).toEqual([]);
   });
 });
+
+describe("mixer value deduplication", () => {
+  it("Repeated volume event sends no notification", async () => {
+    await setup();
+    fake.emitEvent("volume_changed", { volume: 40 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(urisReceived()).toEqual([MIXER]);
+    received.length = 0;
+
+    fake.emitEvent("volume_changed", { volume: 40 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(received).toEqual([]);
+
+    fake.emitEvent("volume_changed", { volume: 41 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(urisReceived()).toEqual([MIXER]);
+  });
+
+  it("deduplicates mute_changed separately from volume_changed", async () => {
+    await setup();
+    fake.emitEvent("mute_changed", { mute: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    fake.emitEvent("mute_changed", { mute: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    fake.emitEvent("volume_changed", { volume: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(urisReceived()).toEqual([MIXER, MIXER]);
+  });
+
+  it("Mixer value memory is reset by a reconnect", async () => {
+    await setup();
+    fake.emitEvent("mute_changed", { mute: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(urisReceived()).toEqual([MIXER]);
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+    fake.goOnline();
+    await vi.advanceTimersByTimeAsync(UPDATE_WINDOW_MS);
+    received.length = 0;
+
+    await vi.advanceTimersByTimeAsync(1000 - UPDATE_WINDOW_MS);
+    fake.emitEvent("mute_changed", { mute: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(urisReceived()).toEqual([MIXER]);
+  });
+});
+
+describe("connection changes", () => {
+  it("Reconnect notifies every resource", async () => {
+    await setup();
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+    received.length = 0;
+
+    fake.goOnline();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(urisReceived()).toEqual([MIXER, PLAYBACK, PLAYLISTS, TRACKLIST]);
+  });
+
+  it("Connection loss notifies every resource", async () => {
+    await setup();
+
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(urisReceived()).toEqual([MIXER, PLAYBACK, PLAYLISTS, TRACKLIST]);
+  });
+
+  it("Failed reconnect attempts send no further notifications", async () => {
+    await setup();
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+    received.length = 0;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fake.goOffline();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(received).toEqual([]);
+  });
+
+  it("a drop and reconnect within the window coalesce into one notification per resource", async () => {
+    await setup();
+
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(100);
+    fake.goOnline();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(urisReceived()).toEqual([MIXER, PLAYBACK, PLAYLISTS, TRACKLIST]);
+  });
+});
+
+describe("shutdown and listener errors", () => {
+  it("No notification after shutdown", async () => {
+    await setup();
+    fake.emitEvent("seeked", { time_position: 1 });
+    await vi.advanceTimersByTimeAsync(100);
+
+    updates.close();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    fake.emitEvent("seeked", { time_position: 2 });
+    fake.goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(received).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a listener that throws is logged and the other listeners still get the update", async () => {
+    await setup();
+    const other: string[] = [];
+    updates.subscribe(() => {
+      throw new Error("subscriber bug");
+    });
+    updates.subscribe((uri) => other.push(uri));
+
+    fake.emitEvent("seeked", { time_position: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(other).toEqual([PLAYBACK]);
+    expect(urisReceived()).toEqual([PLAYBACK]);
+    expect(stderr.mock.calls.map(([line]) => String(line)).join("")).toMatch(
+      /error .*subscriber bug/s,
+    );
+  });
+
+  it("an unsubscribed listener gets nothing", async () => {
+    await setup();
+    const other: string[] = [];
+    updates.subscribe((uri) => other.push(uri))();
+
+    fake.emitEvent("seeked", { time_position: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(other).toEqual([]);
+  });
+});
