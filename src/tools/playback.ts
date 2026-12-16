@@ -6,8 +6,13 @@
 // ...), and returns the status read after the command.
 import { z } from "zod";
 import type { MopidyClient } from "../mopidy/client.js";
+import {
+  emptyTracklistError,
+  MopidyPreconditionError,
+} from "../mopidy/errors.js";
 import type { PlaybackStateModel, TlTrackModel } from "../mopidy/models.js";
 import { playbackApi } from "../mopidy/playback.js";
+import { tracklistApi } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
 import { defineTool, type Tool } from "./registry.js";
 
@@ -64,6 +69,59 @@ async function readStatus(client: MopidyClient): Promise<PlaybackStatus> {
   return formatStatus(state, tlTrack, position, streamTitle);
 }
 
+/** Pause between status reads while waiting for a track to start (D4). */
+const POLL_INTERVAL_MS = 250;
+/** Status reads after the first one: 12 x 250 ms = 3 s (D4). */
+const MAX_POLLS = 12;
+
+function sleep(ms: number): Promise<void> {
+  // Global setTimeout, so vitest fake timers drive the wait (D4).
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Reads the status right after a command, then every 250 ms for up to 3 s
+ * until `isDone` holds (D4). Mopidy reports `playing` only once the audio
+ * layer has the new stream, which takes about a second for YouTube. Errors
+ * from a read propagate.
+ */
+async function waitForStatus(
+  client: MopidyClient,
+  isDone: (status: PlaybackStatus) => boolean,
+): Promise<{ status: PlaybackStatus; done: boolean }> {
+  let status = await readStatus(client);
+  for (let poll = 0; poll < MAX_POLLS && !isDone(status); poll += 1) {
+    await sleep(POLL_INTERVAL_MS);
+    status = await readStatus(client);
+  }
+  return { status, done: isDone(status) };
+}
+
+/** The status in words, for error messages (D11). */
+function describeStatus({ state, track }: PlaybackStatus): string {
+  if (track === undefined) return `${state} with no current track`;
+  const tlid = `tlid ${String(track.tlid)}`;
+  if (state === "playing") return `playing ${tlid}`;
+  if (state === "paused") return `paused in ${tlid}`;
+  return `stopped with ${tlid} selected`;
+}
+
+/** E3: playback did not start within the wait (D3, D11). */
+function playFailedError(
+  tlid: number | undefined,
+  status: PlaybackStatus,
+): MopidyPreconditionError {
+  const what =
+    tlid === undefined
+      ? "playback did not start"
+      : `tlid ${String(tlid)} did not start`;
+  return new MopidyPreconditionError(
+    tlid === undefined ? "start playback" : `play tlid ${String(tlid)}`,
+    `3 s after the play command Mopidy is ${describeStatus(status)}, so ${what}; the track may be unplayable on its backend, or still buffering`,
+    "Check playback_get_status in a few seconds. If it still does not show the track playing, call playback_stop, then playback_play with the tlid of another track from tracklist_list; playback_play without a tlid would retry the same track.",
+  );
+}
+
 const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -82,4 +140,42 @@ const getStatus = defineTool({
   handler: (_input, { client }) => readStatus(client),
 });
 
-export const playbackTools: readonly Tool[] = [getStatus];
+/** Plays without a tlid: resume when paused, start when stopped (D3). */
+async function playCurrent(client: MopidyClient): Promise<PlaybackStatus> {
+  const [state, length] = await client.call((mopidy) =>
+    Promise.all([
+      playbackApi(mopidy).getState(),
+      tracklistApi(mopidy).getLength(),
+    ]),
+  );
+  // Checked before the state, so a phantom `paused` on an empty tracklist
+  // also gets this error.
+  if (length === 0) throw emptyTracklistError("play");
+  // Mopidy's play() would restart the playing track.
+  if (state === "playing") return readStatus(client);
+  await client.call((mopidy) => playbackApi(mopidy).play());
+  const { status, done } = await waitForStatus(
+    client,
+    (s) => s.state === "playing",
+  );
+  if (!done) throw playFailedError(undefined, status);
+  return status;
+}
+
+const play = defineTool({
+  name: "playback_play",
+  toolset: "playback",
+  title: "Play or resume",
+  description:
+    "Start or resume playback of the tracklist. With tlid, play that tracklist track from its start (also if it is the current track). Without tlid, resume if paused, start the current or first track if stopped, and do nothing if already playing. Returns the playback status afterwards. Tracks must be in the tracklist first (tracklist_add returns their tlids). If a track cannot be played, Mopidy may skip ahead to a later one, so check track.tlid in the result. Streams can take several seconds to start. With consume on (tracklist_set_options), Mopidy removes the track that was playing from the tracklist when another starts.",
+  inputSchema: z.object({}),
+  outputSchema: playbackStatusOutput,
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  handler: (_input, { client }) => playCurrent(client),
+});
+
+export const playbackTools: readonly Tool[] = [getStatus, play];

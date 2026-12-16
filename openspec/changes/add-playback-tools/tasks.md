@@ -40,7 +40,7 @@ Rules for every task:
 All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file with an `afterEach` that asserts `expect(fake.unexpectedCalls).toEqual([])` (library S7), and with the `scriptStatus` helper (design.md "Additions to the shared conventions"). Every test scripts each Mopidy method it expects.
 
 - [x] 2.1 Add `src/tools/playback.ts` with `playbackStatusOutput`, `formatStatus`, `readStatus` and `playback_get_status` (design.md D2). Export `playbackTools` and add it to `ALL_TOOLS` in `src/server.ts`. Verify with tests for "Status while a track is playing" (`toStrictEqual` on `structuredContent`), "Status with nothing selected", "Status includes the stream title" and "Status while Mopidy is offline" (fake timers past the 5 s wait).
-- [ ] 2.2 Add `waitForStatus` (D4), `describeStatus` and `playFailedError` (D11, E3), and `playback_play` without `tlid` (D3). Verify with tests for:
+- [x] 2.2 Add `waitForStatus` (D4), `describeStatus` and `playFailedError` (D11, E3), and `playback_play` without `tlid` (D3). Verify with tests for:
   - "Play starts playback when stopped": `calls` shows `core.playback.play` with `{}`
   - "Play resumes when paused"
   - "Play while already playing does not restart": no `core.playback.play` in `calls`

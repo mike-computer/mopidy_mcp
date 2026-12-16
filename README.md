@@ -114,6 +114,7 @@ Flags take precedence over environment variables.
 | `tracklist_shuffle`     | `tracklist` | no        | Shuffle the whole tracklist or a range of it once.                                        |
 | `tracklist_set_options` | `tracklist` | no        | Set the random, repeat, single and consume options.                                       |
 | `playback_get_status`   | `playback`  | yes       | State, current track with tlid, position and stream title.                                |
+| `playback_play`         | `playback`  | no        | Play a track by tlid, or resume or start the tracklist; waits for playback to start.      |
 
 ## Development
 

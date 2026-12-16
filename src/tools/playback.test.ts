@@ -65,6 +65,10 @@ async function callAdvancing(
   return pending;
 }
 
+function callsOf(method: string): { method: string; params: unknown }[] {
+  return fake.calls.filter((recorded) => recorded.method === method);
+}
+
 /** A scripted answer, or a function computing it on each call. */
 type Value<T> = T | (() => T);
 
@@ -153,5 +157,107 @@ describe("playback_get_status", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain(`Mopidy is not reachable at ${URL}`);
     expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("playback_play without tlid", () => {
+  it("Play starts playback when stopped", async () => {
+    const client = await setup();
+    let state: PlaybackStateModel = "stopped";
+    fake.respond("core.tracklist.get_length", 2);
+    fake.respond("core.playback.play", () => {
+      state = "playing";
+      return null;
+    });
+    scriptStatus({ state: () => state, tlTrack: tone(2), positionMs: 12 });
+    const result = await call(client, "playback_play");
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.play")).toEqual([
+      { method: "core.playback.play", params: {} },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 2 },
+    });
+  });
+
+  it("Play resumes when paused", async () => {
+    const client = await setup();
+    let state: PlaybackStateModel = "paused";
+    fake.respond("core.tracklist.get_length", 2);
+    fake.respond("core.playback.play", () => {
+      state = "playing";
+      return null;
+    });
+    scriptStatus({ state: () => state, tlTrack: tone(2), positionMs: 6636 });
+    const result = await call(client, "playback_play");
+    expect(callsOf("core.playback.play")).toEqual([
+      { method: "core.playback.play", params: {} },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 2 },
+    });
+  });
+
+  it("Play while already playing does not restart", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 2);
+    scriptStatus({ state: "playing", tlTrack: tone(2), positionMs: 3004 });
+    const result = await call(client, "playback_play");
+    expect(callsOf("core.playback.play")).toEqual([]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      track: { tlid: 2 },
+      positionMs: 3004,
+    });
+  });
+
+  it("Play on an empty tracklist", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 0);
+    fake.respond("core.playback.get_state", "paused");
+    const result = await call(client, "playback_play");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot play: the tracklist is empty. Add tracks with tracklist_add first.",
+    );
+    expect(callsOf("core.playback.play")).toEqual([]);
+  });
+
+  it("Resume that does not start playback", async () => {
+    const client = await setup();
+    fake.respond("core.tracklist.get_length", 2);
+    fake.respond("core.playback.play", null);
+    scriptStatus({ state: "paused", tlTrack: null });
+    const result = await callAdvancing(client, "playback_play", {}, 3000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("start playback");
+    expect(result.text).toContain("paused with no current track");
+    expect(result.text).toContain("playback_stop");
+    expect(callsOf("core.playback.play")).toHaveLength(1);
+    // One read right after the command and 12 more, 250 ms apart (D4).
+    expect(callsOf("core.playback.get_state")).toHaveLength(1 + 13);
+  });
+
+  it("Play while Mopidy is offline", async () => {
+    const client = await setup();
+    fake.goOffline();
+    const result = await callAdvancing(client, "playback_play", {}, 5000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`Mopidy is not reachable at ${URL}`);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Play that times out is not retried", async () => {
+    const client = await setup([], { callTimeoutMs: 1000 });
+    fake.respond("core.tracklist.get_length", 2);
+    fake.respond("core.playback.play", null);
+    scriptStatus({ state: "stopped", tlTrack: tone(2) });
+    fake.hangOn("core.playback.play");
+    const result = await callAdvancing(client, "playback_play", {}, 1000);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("may still have been applied");
+    expect(callsOf("core.playback.play")).toHaveLength(1);
   });
 });
