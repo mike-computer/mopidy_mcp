@@ -131,7 +131,9 @@ export function positionOutOfRangeError(
 ): MopidyPreconditionError {
   return new MopidyPreconditionError(
     operation,
-    `${problem}, but the tracklist has ${String(length)} entries (positions 0 to ${String(length - 1)})`,
+    length === 1
+      ? `${problem}, but the tracklist has 1 entry (position 0)`
+      : `${problem}, but the tracklist has ${String(length)} entries (positions 0 to ${String(length - 1)})`,
     "Nothing was changed; call tracklist_list for the current positions, then retry.",
   );
 }

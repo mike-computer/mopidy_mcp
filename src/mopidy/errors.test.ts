@@ -210,7 +210,7 @@ describe("precondition errors", () => {
     ],
     [
       positionOutOfRangeError("op", "p", 1),
-      "p, but the tracklist has 1 entries (positions 0 to 0)",
+      "p, but the tracklist has 1 entry (position 0)",
       "Nothing was changed; call tracklist_list for the current positions, then retry.",
     ],
     [
