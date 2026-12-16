@@ -23,9 +23,9 @@
       "description": "Pinned to 6.x until typescript-eslint supports TS 7."
     },
     {
-      "matchPackageNames": ["@types/node"],
+      "matchPackageNames": ["@types/node", "node"],
       "allowedVersions": "<25",
-      "description": "Keep Node types on the minimum supported runtime (engines.node >=24) so code cannot use APIs newer than Node 24."
+      "description": "Stay on the minimum supported runtime (engines.node >=24): Node types and the release workflow's Node. CI also tests lts/*."
     }
   ]
 }
