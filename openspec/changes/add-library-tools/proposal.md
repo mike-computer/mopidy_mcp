@@ -9,15 +9,16 @@ Agents cannot find music yet: the server only exposes `server_get_status`. Brows
 - **New `library` toolset** with four read-only tools:
   - `library_browse`: list the backends' root directories, or the entries of one directory URI, paginated.
   - `library_search`: free-text and field search across all backends or within URI roots, results merged and paginated per type (tracks, albums, artists).
-  - `library_lookup`: resolve one or more URIs (track, album, playlist, channel, ...) to their tracks, paginated per URI, with partial results.
+  - `library_lookup`: resolve one or more URIs (track, album, playlist, channel, ...) to their tracks, with partial results. One page window runs over all URIs' tracks together, so the output stays bounded however many URIs are looked up.
   - `library_get_images`: image URLs and sizes for URIs.
   - `library.refresh` and `library.get_distinct` are not exposed (reasons in design.md).
 - **Shared output conventions** (new `server-runtime` requirements) that every later tool follows:
-  - compact rendering of Mopidy `Track`, `TlTrack`, `Ref`, `Album`, `Artist` and `Image` models: camelCase keys, empty fields omitted, artists as names, durations as `m:ss`.
-  - `limit` / `offset` pagination with `total` and `nextOffset`.
+  - compact rendering of Mopidy `Track`, `TlTrack`, `Ref`, `Album`, `Artist` and `Image` models: camelCase keys, empty fields omitted, artists as names.
+  - every time value in input and output is whole milliseconds in a field ending in `Ms` (`durationMs`, later `positionMs`), like the existing `callTimeoutMs` setting.
+  - `limit` / `offset` pagination with `total` (always a number) and `nextOffset`.
   - URI inputs validated for a scheme before anything is sent to Mopidy.
   - unknown-URI errors that name the enabled URI schemes when the scheme has no backend; unsupported-operation errors that name a next step.
-- **Better Mopidy error messages** (modified `mopidy-connection` requirement): Mopidy answers every application error with the generic message `Application error`; the real cause is in the error's `data` (`ValidationError: Expected a valid URI, not 'x'`). The tool result now carries that type and detail.
+- **Better Mopidy error messages** (modified `mopidy-connection` requirement): Mopidy answers every application error with the generic message `Application error`; the real cause is in the error's `data` (`ValidationError: Expected a valid URI, not 'x'`). When `data.message` is a string, the tool result carries it, prefixed with `data.type` when present, in place of the generic message.
 - **Shared code for Wave 2**, listed in design.md "Shared conventions for later capabilities": Mopidy 4 wire model types, a typed controller façade pattern, formatters with their zod output schemas, pagination helpers, URI helpers, the two new error classes, and fake-Mopidy scripting for controller methods.
 
 ## Capabilities
@@ -28,8 +29,8 @@ Agents cannot find music yet: the server only exposes `server_get_status`. Brows
 
 ### Modified Capabilities
 
-- `server-runtime`: adds the shared tool-output conventions (compact model rendering, durations, pagination) and URI input validation, plus the wording of unknown-URI and unsupported-operation errors.
-- `mopidy-connection`: "Mopidy errors become tool errors" also surfaces the error type and detail message Mopidy reports in the error data.
+- `server-runtime`: adds the shared tool-output conventions (compact model rendering, time values in milliseconds, pagination) and URI input validation, plus the wording of unknown-URI and unsupported-operation errors.
+- `mopidy-connection`: "Mopidy errors become tool errors" surfaces the detail message (and its type, when present) that Mopidy reports in the error data, in place of the generic message.
 
 ## Out of Scope
 

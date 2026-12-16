@@ -3,33 +3,29 @@
 ## ADDED Requirements
 
 ### Requirement: Compact track rendering
-Every tool that returns a Mopidy track SHALL render it as an object with `uri` and, only when Mopidy has a value, `name`, `artists` (list of artist names), `album` (album name), `duration`, `date` and `trackNo`. Other track fields SHALL be omitted. Output keys SHALL be camelCase.
+Every tool that returns a Mopidy track SHALL render it as an object with `uri` and, only when Mopidy has a value, `name`, `artists` (list of artist names), `album` (album name), `durationMs`, `date` and `trackNo`. Other track fields SHALL be omitted. Output keys SHALL be camelCase.
 
 #### Scenario: Track rendered compactly
 - **GIVEN** a Mopidy track with uri `youtube:video:gAjR4_CbPpQ`, name `Daft Punk - Harder, Better, Faster, Stronger (Official Video)`, one artist named `Daft Punk (Channel)` with a URI, album `YouTube Playlist` with a null URI, length 223000, a comment and a null bitrate
 - **WHEN** a tool returns it
-- **THEN** it is rendered as exactly `{ uri: "youtube:video:gAjR4_CbPpQ", name: "Daft Punk - Harder, Better, Faster, Stronger (Official Video)", artists: ["Daft Punk (Channel)"], album: "YouTube Playlist", duration: "3:43" }`
+- **THEN** it is rendered as exactly `{ uri: "youtube:video:gAjR4_CbPpQ", name: "Daft Punk - Harder, Better, Faster, Stronger (Official Video)", artists: ["Daft Punk (Channel)"], album: "YouTube Playlist", durationMs: 223000 }`
 
 #### Scenario: Missing track fields are omitted
 - **GIVEN** a Mopidy track with uri `file:///music/tone-440.wav`, name `tone-440.wav`, no artists, a null album, length 30185, and null date and track number
 - **WHEN** a tool returns it
-- **THEN** it is rendered as exactly `{ uri: "file:///music/tone-440.wav", name: "tone-440.wav", duration: "0:30" }`
+- **THEN** it is rendered as exactly `{ uri: "file:///music/tone-440.wav", name: "tone-440.wav", durationMs: 30185 }`
 
 #### Scenario: Artists without names are dropped
 - **GIVEN** a Mopidy track whose only artist has a null name
 - **WHEN** a tool returns it
 - **THEN** the rendered track has no `artists` key
 
-### Requirement: Duration rendering
-Durations in milliseconds SHALL be rendered as `m:ss` below one hour and `h:mm:ss` from one hour, rounded down to whole seconds. A null, missing or non-positive duration SHALL be omitted.
+### Requirement: Time values in milliseconds
+Every time value in tool input and output SHALL be a whole number of milliseconds in a field whose name ends in `Ms` (for example `durationMs`, and `positionMs` for playback positions and seek input). A track's `durationMs` SHALL be Mopidy's track length unchanged, and SHALL be omitted when that length is null, missing, zero or negative.
 
-#### Scenario: Duration format
-- **WHEN** lengths of 30185, 223000, 1547000 and 3723000 ms are rendered
-- **THEN** they become `0:30`, `3:43`, `25:47` and `1:02:03`
-
-#### Scenario: Unknown duration omitted
-- **WHEN** a track with a length of 0 or null is rendered
-- **THEN** it has no `duration` key
+#### Scenario: Duration omitted when unknown or not positive
+- **WHEN** tracks with a length of null, 0 and -1 are rendered
+- **THEN** none of them has a `durationMs` key
 
 ### Requirement: Compact reference, album, artist and image rendering
 Tools SHALL render a Mopidy `Ref` as `{ uri, name, type }`, an `Album` as `{ uri, name, artists, date, trackCount }`, an `Artist` as `{ uri, name }` and an `Image` as `{ uri, width, height }`, omitting every key except a reference's or image's `uri` when Mopidy has no value for it. `artists` is a list of names.
@@ -55,10 +51,10 @@ Tools that return tracklist entries SHALL render a Mopidy `TlTrack` as its compa
 #### Scenario: Tracklist track rendered compactly
 - **GIVEN** a Mopidy `TlTrack` with tlid 1 wrapping the track `file:///music/tone-440.wav` named `tone-440.wav` of 30185 ms
 - **WHEN** a tool returns it
-- **THEN** it is rendered as exactly `{ tlid: 1, uri: "file:///music/tone-440.wav", name: "tone-440.wav", duration: "0:30" }`
+- **THEN** it is rendered as exactly `{ tlid: 1, uri: "file:///music/tone-440.wav", name: "tone-440.wav", durationMs: 30185 }`
 
 ### Requirement: Paginated list results
-A tool that returns a list that can grow without bound SHALL accept `limit` (an integer from 1 to the tool's maximum, with a tool-specific default) and `offset` (an integer from 0, default 0), and SHALL return the page with the full list's `total` and `nextOffset`, the offset of the next page or null when there is none.
+A tool that returns a list that can grow without bound SHALL accept `limit` (an integer from 1 to the tool's maximum, with a tool-specific default) and `offset` (an integer from 0, default 0), and SHALL return the page with the full list's `total` and `nextOffset`, the offset of the next page or null when there is none. An output field named `total` SHALL always be a number.
 
 #### Scenario: Default page size applies
 - **GIVEN** a tool with default limit 50 and a list of 120 items
