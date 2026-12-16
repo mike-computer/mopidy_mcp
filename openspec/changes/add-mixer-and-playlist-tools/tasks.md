@@ -10,7 +10,7 @@ Rules for every task:
 
 ## 1. Shared groundwork
 
-- [ ] 1.1 In `src/mopidy/errors.ts`, add the optional `nextStep` argument to `MopidyUnknownUriError`, replacing the closing sentence of both messages (design D14). Do not touch `MopidyPreconditionError`. Verify with tests in `src/mopidy/errors.test.ts`:
+- [x] 1.1 In `src/mopidy/errors.ts`, add the optional `nextStep` argument to `MopidyUnknownUriError`, replacing the closing sentence of both messages (design D14). Do not touch `MopidyPreconditionError`. Verify with tests in `src/mopidy/errors.test.ts`:
   - server-runtime "Unknown URI message with a specific source": `new MopidyUnknownUriError(["m3u:Gone.m3u8"], undefined, "Copy the URI exactly from playlists_list, then retry.")` contains `playlists_list` and not `library_search`
   - server-runtime "Unknown URI message with a specific source and a disabled scheme": `new MopidyUnknownUriError(["spotify:playlist:abc"], ["file", "m3u"], "Copy the URI exactly from playlists_list, then retry.")` contains `file, m3u` and `playlists_list`, and not `library_search`
   - both go through `toErrorResult()`

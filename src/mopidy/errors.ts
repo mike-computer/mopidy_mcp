@@ -67,17 +67,20 @@ function quoteItems(items: readonly (number | string)[]): string {
 /**
  * Mopidy found nothing for the URIs. With `enabledSchemes`, at least one URI's
  * scheme has no enabled backend, so the message lists the enabled schemes.
+ * `nextStep` replaces the closing sentence, which by default points to the
+ * library tools; pass it when the URI comes from another tool's list.
  */
 export class MopidyUnknownUriError extends MopidyError {
   override name = "MopidyUnknownUriError";
   constructor(
     readonly uris: readonly string[],
     readonly enabledSchemes?: readonly string[],
+    nextStep?: string,
   ) {
     super(
       enabledSchemes === undefined
-        ? `Mopidy found nothing for ${quoteItems(uris)}. Copy the URI exactly from library_search or library_browse results, then retry.`
-        : `No enabled Mopidy backend handles ${quoteItems(uris)}. Enabled URI schemes: ${enabledSchemes.join(", ")}. Use a URI with one of these schemes, for example from library_search or library_browse.`,
+        ? `Mopidy found nothing for ${quoteItems(uris)}. ${nextStep ?? "Copy the URI exactly from library_search or library_browse results, then retry."}`
+        : `No enabled Mopidy backend handles ${quoteItems(uris)}. Enabled URI schemes: ${enabledSchemes.join(", ")}. ${nextStep ?? "Use a URI with one of these schemes, for example from library_search or library_browse."}`,
     );
   }
 }
