@@ -935,3 +935,81 @@ describe("tracklist_move", () => {
     expect(warning).toContain("9");
   });
 });
+
+describe("tracklist_shuffle", () => {
+  const SHUFFLE = "core.tracklist.shuffle";
+
+  it.each([
+    ["Shuffle the whole tracklist", {}, { start: 0 }, 5],
+    ["Shuffle the upcoming entries", { fromPosition: 2 }, { start: 2 }, 3],
+    ["Shuffle a range", { fromPosition: 1, count: 3 }, { start: 1, end: 4 }, 3],
+  ])("%s", async (_title, args, sent, shuffledCount) => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 5);
+    const result = await call(client, "tracklist_shuffle", args);
+    expect(result.isError).toBeFalsy();
+    expect(callsOf(SHUFFLE)).toStrictEqual([{ method: SHUFFLE, params: sent }]);
+    expect(result.structuredContent).toStrictEqual({
+      shuffledCount,
+      version: 8,
+    });
+  });
+
+  it.each([
+    ["Shuffle a range past the end", { fromPosition: 3, count: 5 }],
+    ["Shuffle starting past the end", { fromPosition: 5 }],
+  ])("%s", async (_title, args) => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 5);
+    const result = await call(client, "tracklist_shuffle", args);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the tracklist has 5 entries");
+    expect(methods()).not.toContain(SHUFFLE);
+  });
+
+  it("Shuffle an empty tracklist", async () => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 0);
+    const result = await call(client, "tracklist_shuffle");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the tracklist is empty");
+    expect(result.text).toContain("tracklist_add");
+    expect(methods()).not.toContain(SHUFFLE);
+  });
+
+  it("Precondition failure message names the operation, the reason and a next step", async () => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 0);
+    const result = await call(client, "tracklist_shuffle");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot shuffle the tracklist: the tracklist is empty. Add tracks with tracklist_add first.",
+    );
+  });
+
+  it("Stale expected version stops a shuffle", async () => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 5, [8]);
+    const result = await call(client, "tracklist_shuffle", {
+      expectedVersion: 7,
+    });
+    expect(result.isError).toBe(true);
+    expect(methods()).not.toContain(SHUFFLE);
+  });
+
+  it("reports a concurrent change during a shuffle", async () => {
+    const client = await setup();
+    scriptReorder(SHUFFLE, 5, [7, 9]);
+    const result = await call(client, "tracklist_shuffle");
+    expect(result.structuredContent?.warning).toContain("from 7 to 9");
+  });
+
+  it("Shuffle description points to random mode", async () => {
+    const client = await setup();
+    const description = await descriptionOf(client, "tracklist_shuffle");
+    expect(description).toContain("Shuffle the Mopidy tracklist once");
+    expect(description).toContain(
+      "To play in random order without reordering the tracklist, use tracklist_set_options with random instead.",
+    );
+  });
+});

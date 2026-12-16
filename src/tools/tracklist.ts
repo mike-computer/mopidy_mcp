@@ -469,4 +469,75 @@ const move = defineTool({
   },
 });
 
-export const tracklistTools: readonly Tool[] = [list, add, remove, clear, move];
+const shuffle = defineTool({
+  name: "tracklist_shuffle",
+  toolset: "tracklist",
+  title: "Shuffle the tracklist",
+  description:
+    "Shuffle the Mopidy tracklist once: all entries, or count entries starting at fromPosition. The previous order is lost. To keep the playing track first, start at the current position + 1. To play in random order without reordering the tracklist, use tracklist_set_options with random instead.",
+  inputSchema: z.object({
+    fromPosition: position(
+      "Position of the first entry to shuffle (0 = top); to keep the playing track and everything before it, use the current position + 1.",
+    ).default(0),
+    count: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Number of entries to shuffle; omit to shuffle to the end."),
+    expectedVersion: expectedVersionInput,
+  }),
+  outputSchema: z.object({
+    shuffledCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Number of entries shuffled."),
+    version: versionOutput,
+    warning: warningOutput,
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+  },
+  handler: async ({ fromPosition, count, expectedVersion }, { client }) => {
+    const operation = "shuffle the tracklist";
+    const [length, before] = await readLengthAndVersion(client);
+    checkExpectedVersion(operation, expectedVersion, before);
+    if (length === 0) throw emptyTracklistError(operation);
+    if (fromPosition >= length)
+      throw positionOutOfRangeError(
+        operation,
+        `fromPosition ${String(fromPosition)} is past the last entry`,
+        length,
+      );
+    if (count !== undefined && fromPosition + count > length)
+      throw positionOutOfRangeError(
+        operation,
+        `fromPosition ${String(fromPosition)} with count ${String(count)} reaches past the last entry`,
+        length,
+      );
+    await client.call((mopidy) =>
+      tracklistApi(mopidy).shuffle(
+        fromPosition,
+        count === undefined ? undefined : fromPosition + count,
+      ),
+    );
+    const after = await readVersion(client);
+    return {
+      shuffledCount: count ?? length - fromPosition,
+      version: after,
+      ...concurrentChangeWarning(before, after),
+    };
+  },
+});
+
+export const tracklistTools: readonly Tool[] = [
+  list,
+  add,
+  remove,
+  clear,
+  move,
+  shuffle,
+];

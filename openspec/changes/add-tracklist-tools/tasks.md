@@ -102,7 +102,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "Mopidy rejects a move after a concurrent change": `fake.failOn("core.tracklist.move", "Application error", { type: "AssertionError", message: "end can not be larger than tracklist length" })` with `get_length` scripted to 5; assert `core.tracklist.move` appears exactly once in `calls`
   - "Stale expected version stops a move"
   - "Concurrent change during a move is reported"
-- [ ] 3.4 Add `tracklist_shuffle` (D7). Verify with tests for:
+- [x] 3.4 Add `tracklist_shuffle` (D7). Verify with tests for:
   - "Shuffle the whole tracklist", "Shuffle the upcoming entries", "Shuffle a range" (assert the exact `core.tracklist.shuffle` params, with no `end` key when `count` is omitted)
   - "Shuffle a range past the end", "Shuffle starting past the end", "Shuffle an empty tracklist" (assert no `core.tracklist.shuffle` in `calls`)
   - server-runtime "Precondition failure message names the operation, the reason and a next step" (the empty-tracklist case through the tool, exact text)
