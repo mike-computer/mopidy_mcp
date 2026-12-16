@@ -120,6 +120,7 @@ Flags take precedence over environment variables.
 | `playlists_create`        | `playlists` | no        | Create a stored playlist, optionally with tracks from URIs or the tracklist; refuses existing names. |
 | `playlists_add_tracks`    | `playlists` | no        | Add tracks from URIs or the tracklist to a stored playlist, keeping its existing tracks.             |
 | `playlists_remove_tracks` | `playlists` | no        | Remove tracks by position, each checked against the expected track URI.                              |
+| `playlists_delete`        | `playlists` | no        | Delete a stored playlist; returns its name and track count.                                          |
 
 ## Development
 

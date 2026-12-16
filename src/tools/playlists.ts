@@ -6,6 +6,7 @@ import type { MopidyClient } from "../mopidy/client.js";
 import {
   emptyPlaylistsError,
   emptyTracklistError,
+  MopidyOfflineError,
   MopidyPreconditionError,
   MopidyUnknownUriError,
   MopidyUnsupportedError,
@@ -101,7 +102,8 @@ const writeQueues = new WeakMap<
 /**
  * Runs `fn` after every earlier playlist write of this client has settled, so
  * read-modify-write edits through this server never interleave (D13). A failed
- * write does not block the next one.
+ * write does not block the next one. A write that waited behind another fails
+ * at once while Mopidy is offline, so N queued writes do not wait N × 5 s.
  */
 function exclusive<T>(client: MopidyClient, fn: () => Promise<T>): Promise<T> {
   let queue = writeQueues.get(client);
@@ -110,8 +112,13 @@ function exclusive<T>(client: MopidyClient, fn: () => Promise<T>): Promise<T> {
     writeQueues.set(client, queue);
   }
   const state = queue;
+  const waited = state.size > 0;
   state.size += 1;
-  const run = state.tail.then(fn).finally(() => {
+  const turn = (): Promise<T> => {
+    if (waited && !client.isOnline()) throw new MopidyOfflineError(client.url);
+    return fn();
+  };
+  const run = state.tail.then(turn).finally(() => {
     state.size -= 1;
   });
   state.tail = run.then(
@@ -585,10 +592,54 @@ const removeTracks = defineTool({
     }),
 });
 
+const remove = defineTool({
+  name: "playlists_delete",
+  toolset: "playlists",
+  title: "Delete a stored playlist",
+  description:
+    "Delete a stored playlist permanently. Returns the deleted playlist's uri, name and track count. Its tracks stay in the library; only the playlist is removed.",
+  inputSchema: z.object({ uri: playlistUriInput() }),
+  outputSchema: z.object({
+    uri: z.string().describe("URI of the deleted playlist."),
+    name: playlistNameOutput,
+    trackCount: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Number of tracks the deleted playlist held."),
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+  },
+  handler: ({ uri }, { client }) =>
+    exclusive(client, async () => {
+      // Mopidy's delete answers false both when not found and when refused,
+      // so look the playlist up first (D12).
+      const playlist = await lookupPlaylist(client, uri);
+      const deleted = await client.call((mopidy) =>
+        playlistsApi(mopidy).delete(uri),
+      );
+      if (!deleted)
+        throw new MopidyUnsupportedError(
+          `delete playlist ${JSON.stringify(uri)}`,
+          "the backend did not delete it; it may be read-only, or it failed (see the Mopidy log)",
+          "Check playlists_list to see whether it still exists.",
+        );
+      return {
+        uri: playlist.uri,
+        ...nameOf(playlist),
+        trackCount: playlist.tracks.length,
+      };
+    }),
+});
+
 export const playlistsTools: readonly Tool[] = [
   list,
   get,
   create,
   addTracks,
   removeTracks,
+  remove,
 ];

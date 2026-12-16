@@ -123,7 +123,7 @@ All tests live in `src/tools/playlists.test.ts`.
   - "Connection lost during a playlist save" (`hangNext` on the save, then `fake.goOffline()`; the result contains "outcome is unknown"; then `fake.goOnline()` and a second call saves)
 
   Each rejection asserts that `core.playlists.save` is absent from `fake.calls`.
-- [ ] 5.4 Add `playlists_delete` (D12) inside the write queue. Verify with tests for playlists:
+- [x] 5.4 Add `playlists_delete` (D12) inside the write queue. Verify with tests for playlists:
   - "Delete a playlist"
   - "Delete a playlist that does not exist" (no `core.playlists.delete` in `fake.calls`)
   - "Backend refuses to delete"

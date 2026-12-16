@@ -1043,3 +1043,58 @@ describe("playlists_remove_tracks", () => {
     expect(callsOf("core.playlists.save")).toHaveLength(2);
   });
 });
+
+describe("playlists_delete", () => {
+  it("Delete a playlist", async () => {
+    const client = await setup();
+    scriptLookup({ [FOCUS]: stored(FOCUS, "Focus", ["x", "y", "z"]) });
+    fake.respond("core.playlists.delete", true);
+    const result = await call(client, "playlists_delete", { uri: FOCUS });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toStrictEqual({
+      uri: FOCUS,
+      name: "Focus",
+      trackCount: 3,
+    });
+    expect(callsOf("core.playlists.delete")).toEqual([
+      { method: "core.playlists.delete", params: { uri: FOCUS } },
+    ]);
+  });
+
+  it("Delete a playlist that does not exist", async () => {
+    const client = await setup();
+    scriptLookup({});
+    const result = await call(client, "playlists_delete", { uri: GONE });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("playlists_list");
+    expect(callsOf("core.playlists.delete")).toEqual([]);
+  });
+
+  it("Backend refuses to delete", async () => {
+    const client = await setup();
+    scriptLookup({ [FOCUS]: stored(FOCUS, "Focus", []) });
+    fake.respond("core.playlists.delete", false);
+    const result = await call(client, "playlists_delete", { uri: FOCUS });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the backend did not delete it");
+  });
+
+  it("Queued playlist writes fail fast while Mopidy is offline", async () => {
+    const client = await setup();
+    fake.goOffline();
+    vi.useFakeTimers();
+    const settled = [false, false];
+    const results = [0, 1].map((i) =>
+      call(client, "playlists_delete", { uri: FOCUS }).finally(() => {
+        settled[i] = true;
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(settled).toEqual([true, true]);
+    for (const result of await Promise.all(results)) {
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`Mopidy is not reachable at ${URL}`);
+    }
+    expect(fake.sent).toEqual([]);
+  });
+});
