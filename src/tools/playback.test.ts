@@ -853,3 +853,118 @@ describe("playback_next and playback_previous after the wait", () => {
     );
   });
 });
+
+describe("playback_seek", () => {
+  /** Scripts the status reads from `server` and a seek that moves it. */
+  function scriptSeek(server: Server, answer = true): void {
+    scriptServer(server);
+    fake.respond("core.playback.seek", (params) => {
+      if (answer)
+        server.positionMs = (params as { time_position: number }).time_position;
+      return answer;
+    });
+  }
+
+  it("Seek within the current track", async () => {
+    const client = await setup();
+    scriptSeek({ state: "playing", tlTrack: tone(2), positionMs: 3000 });
+    const result = await call(client, "playback_seek", { positionMs: 10000 });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.seek")).toEqual([
+      { method: "core.playback.seek", params: { time_position: 10000 } },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      state: "playing",
+      positionMs: 10000,
+    });
+  });
+
+  it("Seek while paused", async () => {
+    const client = await setup();
+    scriptSeek({ state: "paused", tlTrack: tone(2), positionMs: 3000 });
+    const result = await call(client, "playback_seek", { positionMs: 12000 });
+    expect(callsOf("core.playback.seek")).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({
+      state: "paused",
+      positionMs: 12000,
+    });
+  });
+
+  it("allows seeking to exactly the track's duration", async () => {
+    const client = await setup();
+    scriptSeek({ state: "playing", tlTrack: tone(2), positionMs: 3000 });
+    const result = await call(client, "playback_seek", { positionMs: 30185 });
+    expect(result.isError).toBeFalsy();
+    expect(callsOf("core.playback.seek")).toHaveLength(1);
+  });
+
+  it("Negative seek position is rejected before Mopidy is called", async () => {
+    const client = await setup();
+    const result = await call(client, "playback_seek", { positionMs: -5 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("positionMs");
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("Seek while stopped", async () => {
+    const client = await setup();
+    scriptSeek({ state: "stopped", tlTrack: tone(3), positionMs: 0 });
+    const result = await call(client, "playback_seek", { positionMs: 5000 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot seek: no track is playing or paused. Start playback with playback_play, then seek.",
+    );
+    expect(callsOf("core.playback.seek")).toEqual([]);
+  });
+
+  it("fails a seek while paused with no current track", async () => {
+    const client = await setup();
+    scriptSeek({ state: "paused", tlTrack: null, positionMs: 0 });
+    const result = await call(client, "playback_seek", { positionMs: 5000 });
+    expect(result.text).toContain("no track is playing or paused");
+    expect(callsOf("core.playback.seek")).toEqual([]);
+  });
+
+  it("Seek beyond the track length", async () => {
+    const client = await setup();
+    scriptSeek({ state: "playing", tlTrack: tone(2), positionMs: 3000 });
+    const result = await call(client, "playback_seek", { positionMs: 999999 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Cannot seek to 999999 ms: the current track is 30185 ms long. Pass a positionMs from 0 to 30185, or use playback_next to skip the track.",
+    );
+    expect(callsOf("core.playback.seek")).toEqual([]);
+  });
+
+  it.each([
+    ["null", null],
+    ["0", 0],
+  ])(
+    "Seek in a track without a known duration (length %s)",
+    async (_label, length) => {
+      const client = await setup();
+      const uri = "youtube:video:zzzzzzzzzzz";
+      scriptSeek({
+        state: "playing",
+        tlTrack: tlTrack(5, { uri, length }),
+        positionMs: 0,
+      });
+      const result = await call(client, "playback_seek", { positionMs: 1000 });
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Mopidy cannot seek in ${uri}: the track has no known duration, as with live streams. Use playback_next or playback_play to change tracks instead.`,
+      );
+      expect(callsOf("core.playback.seek")).toEqual([]);
+    },
+  );
+
+  it("Backend rejects the seek", async () => {
+    const client = await setup();
+    scriptSeek({ state: "playing", tlTrack: tone(2), positionMs: 3000 }, false);
+    const result = await call(client, "playback_seek", { positionMs: 10000 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `Mopidy cannot seek in ${TONE_440}: its backend reported that the seek failed. Retry once; if it fails again, restart the track with playback_play and its tlid.`,
+    );
+  });
+});

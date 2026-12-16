@@ -388,6 +388,66 @@ const previous = defineTool({
   handler: (_input, { client }) => skip(client, PREVIOUS),
 });
 
+const seek = defineTool({
+  name: "playback_seek",
+  toolset: "playback",
+  title: "Seek",
+  description:
+    "Seek to positionMs in the current track, while playing or paused. Fails while stopped (use playback_play first), beyond the track's durationMs (use playback_next to skip), or for tracks without a known duration such as live streams.",
+  inputSchema: z.object({
+    positionMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(86_400_000)
+      .describe(
+        "Position to seek to, in milliseconds from the start of the current track (0 to 86400000, which is 24 h). Must not exceed the track's durationMs.",
+      ),
+  }),
+  outputSchema: playbackStatusOutput,
+  annotations: IDEMPOTENT_CONTROL,
+  handler: async ({ positionMs }, { client }) => {
+    const [state, current] = await client.call((mopidy) => {
+      const playback = playbackApi(mopidy);
+      return Promise.all([playback.getState(), playback.getCurrentTlTrack()]);
+    });
+    // While stopped, Mopidy would start playback, or keep a hidden position
+    // that the next play of any track starts from (design.md Context).
+    if (state === "stopped" || current === null)
+      throw new MopidyPreconditionError(
+        "seek",
+        "no track is playing or paused",
+        "Start playback with playback_play, then seek.",
+      );
+    const { uri, length } = current.track;
+    // Mopidy refuses a null length, and treats any position as past the end
+    // of a 0 length.
+    if (length === null || length <= 0)
+      throw new MopidyUnsupportedError(
+        `seek in ${uri}`,
+        "the track has no known duration, as with live streams",
+        "Use playback_next or playback_play to change tracks instead.",
+      );
+    // Mopidy would skip to the next track and report success.
+    if (positionMs > length)
+      throw new MopidyPreconditionError(
+        `seek to ${String(positionMs)} ms`,
+        `the current track is ${String(length)} ms long`,
+        `Pass a positionMs from 0 to ${String(length)}, or use playback_next to skip the track.`,
+      );
+    const seeked = await client.call((mopidy) =>
+      playbackApi(mopidy).seek(positionMs),
+    );
+    if (!seeked)
+      throw new MopidyUnsupportedError(
+        `seek in ${uri}`,
+        "its backend reported that the seek failed",
+        "Retry once; if it fails again, restart the track with playback_play and its tlid.",
+      );
+    return readStatus(client);
+  },
+});
+
 export const playbackTools: readonly Tool[] = [
   getStatus,
   play,
@@ -395,4 +455,5 @@ export const playbackTools: readonly Tool[] = [
   stop,
   next,
   previous,
+  seek,
 ];

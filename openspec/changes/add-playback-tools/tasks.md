@@ -80,7 +80,7 @@ All tool tests live in `src/tools/playback.test.ts`. Task 2.1 creates the file w
   - "Next skips an unplayable track": no `isError`, track tlid 12
   - "Next onto an unplayable last track": `stopped` with no track after the command, timers advanced by 3000 ms; the text contains `tlid 25`, `stopped`, `tracklist_list` and `playback_play`; exactly one `core.playback.next` in `calls`
   - "Previous onto an unplayable first track": the text contains `tlid 30`, `tracklist_list` and `playback_play`; exactly one `core.playback.previous` in `calls`
-- [ ] 3.3 Add `playback_seek` (D7, errors E8, E9, U1 and U2). Verify with tests for:
+- [x] 3.3 Add `playback_seek` (D7, errors E8, E9, U1 and U2). Verify with tests for:
   - "Seek within the current track": `calls` shows `{ time_position: 10000 }`
   - "Seek while paused"
   - "Negative seek position is rejected before Mopidy is called"

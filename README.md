@@ -119,6 +119,7 @@ Flags take precedence over environment variables.
 | `playback_stop`         | `playback`  | no        | Stop playback; with consume on, Mopidy removes the stopped track.                         |
 | `playback_next`         | `playback`  | no        | Skip to the next track, keeping the state; fails at the end instead of stopping.          |
 | `playback_previous`     | `playback`  | no        | Go back to the previous track, keeping the state; fails at the start.                     |
+| `playback_seek`         | `playback`  | no        | Seek within the current track while playing or paused.                                    |
 
 ## Development
 
