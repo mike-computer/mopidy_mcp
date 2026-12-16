@@ -141,6 +141,14 @@ The server also exposes Mopidy's current state as MCP resources (`application/js
 | `mopidy://mixer`     | `mixer`     | Same as `mixer_get_state`.                     |
 | `mopidy://playlists` | `playlists` | Same as `playlists_list` (first 50 playlists). |
 
+When Mopidy reports a change, the server sends `notifications/resources/updated` for the affected resources, at most once per resource every 250 ms, and once for every resource when the connection to Mopidy comes up or is lost. Who receives them depends on the transport and the client's protocol version:
+
+- **stdio, 2025-era clients** (`initialize`): subscribe with `resources/subscribe` and get notifications only for the URIs they subscribed to.
+- **stdio and Streamable HTTP, protocol 2026-07-28 clients**: open `subscriptions/listen` with `resourceSubscriptions`.
+- **Streamable HTTP, 2025-era clients**: no notifications, because the server answers them one request at a time without a channel back to the client. `resources.subscribe` is not offered to them; they can still list and read every resource.
+
+A notification only names the resource; read it again to get the new state. Playback position advancing on its own sends no notification.
+
 ## Development
 
 See [AGENTS.md](AGENTS.md) for commands, the OpenSpec workflow and code rules, and `dev/mopidy/` for a dockerized Mopidy to test against.
