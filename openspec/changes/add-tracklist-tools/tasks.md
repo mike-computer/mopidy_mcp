@@ -73,7 +73,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
   - "Stale expected version stops an add" (assert no `core.tracklist.add` in `calls`)
   - "Concurrent change during an add is reported" (`get_version` answers 7, then 9)
   - one more `tracklist_add` case named "add without a concurrent change has no warning" (7, then 8; assert there is no `warning` key)
-- [ ] 2.4 The full-tracklist mapping (D4, D-B). Verify with tests for:
+- [x] 2.4 The full-tracklist mapping (D4, D-B). Verify with tests for:
   - "Add to a full tracklist": `fake.failOn("core.tracklist.add", "Application error", { type: "TracklistFull", message: "Tracklist may contain at most 10000 tracks." })`
   - "Another Mopidy error mentioning a full tracklist is not mistaken for it": `failOn` with `{ type: "ValidationError", message: "TracklistFull: not really" }`
 - [ ] 2.5 The stored-playlist expansion in `tracklist_add` (D4, D-D), including `emptyPlaylistsError` and the scheme check on the expanded URIs. Verify with tests for:

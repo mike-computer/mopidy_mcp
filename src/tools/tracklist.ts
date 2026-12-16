@@ -3,8 +3,10 @@
 // set its playback options (design.md D1-D11).
 import { z } from "zod";
 import {
+  MopidyServerError,
   MopidyUnknownUriError,
   tracklistChangedError,
+  tracklistFullError,
 } from "../mopidy/errors.js";
 import { playbackApi } from "../mopidy/playback.js";
 import { tracklistApi } from "../mopidy/tracklist.js";
@@ -231,9 +233,17 @@ const add = defineTool({
       tracklistApi(mopidy).getVersion(),
     );
     checkExpectedVersion("add to the tracklist", expectedVersion, before);
-    const added = await client.call((mopidy) =>
-      tracklistApi(mopidy).add(expanded.uris, position),
-    );
+    const added = await client
+      .call((mopidy) => tracklistApi(mopidy).add(expanded.uris, position))
+      .catch((error: unknown) => {
+        // Identified by Mopidy's exception class only, never its message (D-B).
+        if (
+          error instanceof MopidyServerError &&
+          error.mopidyType === "TracklistFull"
+        )
+          throw tracklistFullError("add to the tracklist");
+        throw error;
+      });
     const first = added[0];
     if (first === undefined) {
       await assertSchemesEnabled(client, expanded.uris);

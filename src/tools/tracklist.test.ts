@@ -445,3 +445,35 @@ describe("tracklist_add version guard and warning", () => {
     expect(result.structuredContent).not.toHaveProperty("warning");
   });
 });
+
+describe("tracklist_add on a full tracklist", () => {
+  it("Add to a full tracklist", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })]);
+    fake.failOn("core.tracklist.add", "Application error", {
+      type: "TracklistFull",
+      message: "Tracklist may contain at most 10000 tracks.",
+    });
+    const result = await call(client, "tracklist_add", { uris: [TONE_659] });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/^Cannot add to the tracklist:/);
+    expect(result.text).toContain("the tracklist is full");
+    expect(result.text).toContain("some of the tracks may have been added");
+    expect(result.text).toContain("tracklist_remove");
+    expect(result.text).toContain("tracklist_clear");
+    expect(callsOf("core.tracklist.add")).toHaveLength(1);
+  });
+
+  it("Another Mopidy error mentioning a full tracklist is not mistaken for it", async () => {
+    const client = await setup();
+    scriptAdd([tlTrack(8, { uri: TONE_659 })]);
+    fake.failOn("core.tracklist.add", "Application error", {
+      type: "ValidationError",
+      message: "TracklistFull: not really",
+    });
+    const result = await call(client, "tracklist_add", { uris: [TONE_659] });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("ValidationError: TracklistFull: not really");
+    expect(result.text).not.toContain("tracklist_clear");
+  });
+});
