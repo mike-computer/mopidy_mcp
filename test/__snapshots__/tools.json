@@ -76,5 +76,583 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "library_browse",
+    "title": "Browse the library",
+    "description": "Browse the Mopidy library like a file tree. Without uri, lists one root directory per backend (for example local files or YouTube). With a directory uri from a previous result, lists its entries. Each entry has a type: browse a directory further; pass a track, album, artist or playlist uri to library_lookup. Paginated: pass nextOffset as offset to get the next page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+          "description": "Directory URI from a previous library_browse result. Omit to list the root directory of each backend."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "URI of the entry."
+              },
+              "name": {
+                "description": "Display name.",
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Entry type: directory (browse it further), track, album, artist or playlist (pass to library_lookup)."
+              }
+            },
+            "required": [
+              "uri",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Entries of the directory, in Mopidy's order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "library_search",
+    "title": "Search the library",
+    "description": "Search the music library of every enabled backend, or only the URI roots in uris (for example [\"youtube:\"]). Use query for free text; artist, album, trackName, genre and date narrow the search on backends that support field search (some, such as YouTube, support only query). When combined with query, backends without field search may ignore the filters; check the results. Returns compact tracks, albums and artists; limit and offset apply to each list. Pass a track or album uri to library_lookup for its tracks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "Free text to search for in any field. Provide query or at least one of artist, album, trackName, genre, date.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "artist": {
+          "description": "Artist name to match.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "album": {
+          "description": "Album name to match.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "trackName": {
+          "description": "Track title to match.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "genre": {
+          "description": "Genre to match.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "date": {
+          "description": "Release date or year to match, for example 1997.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "uris": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "URI roots to limit the search to, for example [\"file:\"] or [\"youtube:\"]. Omit to search every backend."
+        },
+        "exact": {
+          "default": false,
+          "description": "Match whole field values instead of substrings. Some backends ignore it.",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 10,
+          "description": "Maximum number of items to return (1-50, default 10).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Provide query or at least one of artist, album, trackName, genre, date."
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Matching tracks, this page."
+        },
+        "albums": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "description": "Album URI.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Album artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackCount": {
+                "description": "Number of tracks on the album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Matching albums, this page."
+        },
+        "artists": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "description": "Artist URI.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Artist name.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Matching artists, this page."
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "tracks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "albums": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "artists": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "tracks",
+            "albums",
+            "artists"
+          ],
+          "additionalProperties": false,
+          "description": "Number of matches of each type over all pages."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "tracks",
+        "albums",
+        "artists",
+        "totals",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "library_lookup",
+    "title": "Look up URIs",
+    "description": "Resolve URIs to their tracks: a track URI gives one track; an album, playlist, artist or channel URI gives all of its tracks. Returns the tracks grouped by URI, with each URI's total, and lists URIs that resolved to nothing in notFound. limit and offset apply to the tracks of all URIs together, in input order; pass nextOffset as offset for the next page. A track without a duration may not exist on the backend (or is a stream); a directory URI may come back as a single entry. Use library_browse for directories.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Track, album, playlist, artist or channel URIs from library_search or library_browse."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of tracks to return across all URIs (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of tracks to skip across all URIs; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "The requested URI."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Number of tracks this URI resolves to, on all pages."
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string",
+                      "description": "Track URI; pass it to other tools as is."
+                    },
+                    "name": {
+                      "description": "Track title.",
+                      "type": "string"
+                    },
+                    "artists": {
+                      "description": "Artist names.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "album": {
+                      "description": "Album name.",
+                      "type": "string"
+                    },
+                    "durationMs": {
+                      "description": "Track length in milliseconds; absent when unknown.",
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "date": {
+                      "description": "Release date or year.",
+                      "type": "string"
+                    },
+                    "trackNo": {
+                      "description": "Track number on its album.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "uri"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "This URI's tracks on this page."
+              }
+            },
+            "required": [
+              "uri",
+              "total",
+              "tracks"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Tracks on this page, grouped by requested URI in input order. A URI appears only on pages holding some of its tracks."
+        },
+        "notFound": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Requested URIs that resolved to nothing, in input order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        }
+      },
+      "required": [
+        "results",
+        "notFound",
+        "total",
+        "nextOffset"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "library_get_images",
+    "title": "Get images for URIs",
+    "description": "Get cover image URLs, with width and height when known, for track, album, artist or playlist URIs. A URI without images gets an empty list; many backends, such as local files, provide none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Track, album, artist or playlist URIs to get images for."
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "The requested URI."
+              },
+              "images": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string",
+                      "description": "Image URL."
+                    },
+                    "width": {
+                      "description": "Width in pixels, when known.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "description": "Height in pixels, when known.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "uri"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Images of this URI; empty when it has none."
+              }
+            },
+            "required": [
+              "uri",
+              "images"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One entry per requested URI, in input order."
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]
