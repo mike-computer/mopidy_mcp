@@ -40,10 +40,12 @@ export class MopidyServerError extends MopidyError {
   }
 }
 
-export interface ErrorResult {
+// A type alias (not an interface) so it stays assignable to the SDK's
+// index-signature result type.
+export type ErrorResult = {
   isError: true;
   content: [{ type: "text"; text: string }];
-}
+};
 
 export function toErrorResult(error: MopidyError): ErrorResult {
   return { isError: true, content: [{ type: "text", text: error.message }] };

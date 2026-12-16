@@ -1,0 +1,80 @@
+[
+  {
+    "name": "server_get_status",
+    "title": "Get server status",
+    "description": "Report whether mopidy-mcp is connected to Mopidy, the Mopidy version, and the URI schemes of the enabled Mopidy backends (e.g. file, youtube, spotify). Use it first to learn which music sources are available, or to diagnose failing calls. Never waits for a connection: when Mopidy is offline it returns connected=false immediately.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "connected": {
+          "type": "boolean",
+          "description": "Whether the server currently has a live connection to Mopidy."
+        },
+        "mopidyUrl": {
+          "type": "string",
+          "description": "The Mopidy WebSocket URL this server connects to."
+        },
+        "mopidyVersion": {
+          "description": "Mopidy version, or null when not connected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uriSchemes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "URI schemes of the enabled backends as reported by Mopidy, or null when not connected."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "Whether tools that change Mopidy state are hidden."
+        },
+        "toolsets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "playback",
+              "tracklist",
+              "library",
+              "mixer",
+              "playlists",
+              "server"
+            ]
+          },
+          "description": "Toolsets enabled on this server."
+        }
+      },
+      "required": [
+        "connected",
+        "mopidyUrl",
+        "mopidyVersion",
+        "uriSchemes",
+        "readOnly",
+        "toolsets"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  }
+]

@@ -31,7 +31,7 @@ export class ConfigError extends Error {
 }
 
 /** Setting key -> CLI flag (if any) and env var; also used to label errors. */
-export const SETTINGS = {
+const SETTINGS = {
   mopidyUrl: { flag: "mopidy-url", env: "MOPIDY_URL" },
   transport: { flag: "transport", env: "MOPIDY_MCP_TRANSPORT" },
   host: { flag: "host", env: "MOPIDY_MCP_HOST" },
