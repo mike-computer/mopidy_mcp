@@ -26,7 +26,7 @@ Rules for every task:
   - "goOffline rejects a call hung by hangOn" with `ConnectionError`
   - "hangOn while offline keeps the hang queued": the offline call rejects with `ConnectionError`, and after `goOnline` the next call of that method hangs
   - "failOn takes precedence over hangOn" for the same method
-- [ ] 1.3 Add `PlaybackStateModel` and `HistoryEntryModel` to `src/mopidy/models.ts`. Extend `playbackApi` in `src/mopidy/playback.ts` and `tracklistApi` in `src/mopidy/tracklist.ts`, and add `src/mopidy/history.ts` (`historyApi`), as design.md D10 lists. Existing methods stay unchanged. Verify with new cases in the existing `src/mopidy/playback.test.ts` and `src/mopidy/tracklist.test.ts`, and with a new `src/mopidy/history.test.ts`. They check the Mopidy method name and params the fake records for every added façade method:
+- [x] 1.3 Add `PlaybackStateModel` and `HistoryEntryModel` to `src/mopidy/models.ts`. Extend `playbackApi` in `src/mopidy/playback.ts` and `tracklistApi` in `src/mopidy/tracklist.ts`, and add `src/mopidy/history.ts` (`historyApi`), as design.md D10 lists. Existing methods stay unchanged. Verify with new cases in the existing `src/mopidy/playback.test.ts` and `src/mopidy/tracklist.test.ts`, and with a new `src/mopidy/history.test.ts`. They check the Mopidy method name and params the fake records for every added façade method:
   - `play()` sends `{}`, and `play(6)` sends `{ tlid: 6 }`
   - `seek(10000)` sends `{ time_position: 10000 }`
   - `pause()`, `stop()`, `next()`, `previous()`, `getState()`, `getTimePosition()` and `getStreamTitle()` send their `core.playback.*` method without params
