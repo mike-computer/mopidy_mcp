@@ -70,3 +70,12 @@ export interface SearchResultModel {
   albums: AlbumModel[];
   artists: ArtistModel[];
 }
+
+/** A stored playlist; m3u keeps only each track's `uri` and `name` (`length` is null). */
+export interface PlaylistModel {
+  __model__: "Playlist";
+  uri: string;
+  name: string | null;
+  tracks: TrackModel[];
+  last_modified: number | null;
+}
