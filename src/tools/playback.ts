@@ -63,7 +63,9 @@ function formatStatus(
 }
 
 /** The four status reads in one bounded call, sent back to back (D2). */
-async function readStatus(client: MopidyClient): Promise<PlaybackStatus> {
+export async function readPlaybackStatus(
+  client: MopidyClient,
+): Promise<PlaybackStatus> {
   const [state, tlTrack, position, streamTitle] = await client.call(
     (mopidy) => {
       const playback = playbackApi(mopidy);
@@ -98,10 +100,10 @@ async function waitForStatus(
   client: MopidyClient,
   isDone: (status: PlaybackStatus) => boolean,
 ): Promise<{ status: PlaybackStatus; done: boolean }> {
-  let status = await readStatus(client);
+  let status = await readPlaybackStatus(client);
   for (let poll = 0; poll < MAX_POLLS && !isDone(status); poll += 1) {
     await sleep(POLL_INTERVAL_MS);
-    status = await readStatus(client);
+    status = await readPlaybackStatus(client);
   }
   return { status, done: isDone(status) };
 }
@@ -229,7 +231,7 @@ const getStatus = defineTool({
   inputSchema: z.object({}),
   outputSchema: playbackStatusOutput,
   annotations: READ_ONLY,
-  handler: (_input, { client }) => readStatus(client),
+  handler: (_input, { client }) => readPlaybackStatus(client),
 });
 
 /** Plays without a tlid: resume when paused, start when stopped (D3). */
@@ -245,7 +247,7 @@ async function playCurrent(deps: ToolDeps): Promise<PlaybackStatus> {
   // also gets this error.
   if (length === 0) throw emptyTracklistError("play");
   // Mopidy's play() would restart the playing track.
-  if (state === "playing") return readStatus(client);
+  if (state === "playing") return readPlaybackStatus(client);
   await sendCommand(deps, "play", (mopidy) => playbackApi(mopidy).play());
   const { status, done } = await waitForStatus(
     client,
@@ -325,9 +327,9 @@ const pause = defineTool({
         "playback is stopped",
         "Start playback with playback_play first.",
       );
-    if (state === "paused") return readStatus(client);
+    if (state === "paused") return readPlaybackStatus(client);
     await client.call((mopidy) => playbackApi(mopidy).pause());
-    const status = await readStatus(client);
+    const status = await readPlaybackStatus(client);
     // Mopidy keeps the state when the backend's pause fails.
     if (status.state !== "paused")
       throw new MopidyUnsupportedError(
@@ -350,7 +352,7 @@ const stop = defineTool({
   annotations: IDEMPOTENT_CONTROL,
   handler: async (_input, { client }) => {
     await client.call((mopidy) => playbackApi(mopidy).stop());
-    return readStatus(client);
+    return readPlaybackStatus(client);
   },
 });
 
@@ -516,7 +518,7 @@ const seek = defineTool({
         "its backend reported that the seek failed",
         "Retry once; if it fails again, restart the track with playback_play and its tlid.",
       );
-    return readStatus(client);
+    return readPlaybackStatus(client);
   },
 });
 

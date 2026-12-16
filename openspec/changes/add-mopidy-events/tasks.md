@@ -25,7 +25,7 @@ Rules for every task:
 
 ## 2. Shared readers
 
-- [ ] 2.1 Export `readPlaybackStatus` and `playbackStatusOutput` from `src/tools/playback.ts`, and `readMixerState` and `mixerStateOutput` from `src/tools/mixer.ts`. Rename the private `readStatus` / `readState` / `stateOutput`, and keep the tools calling them (design D2). This is groundwork, with no spec scenario. Verify with new cases:
+- [x] 2.1 Export `readPlaybackStatus` and `playbackStatusOutput` from `src/tools/playback.ts`, and `readMixerState` and `mixerStateOutput` from `src/tools/mixer.ts`. Rename the private `readStatus` / `readState` / `stateOutput`, and keep the tools calling them (design D2). This is groundwork, with no spec scenario. Verify with new cases:
   - `src/tools/playback.test.ts`: "readPlaybackStatus returns the playback_get_status result", where both give the same object for a scripted playing state
   - `src/tools/mixer.test.ts`: "readMixerState returns the mixer_get_state result"
   - every existing playback and mixer test passes unchanged, and `test/tools-snapshot.test.ts` passes without `-u`
