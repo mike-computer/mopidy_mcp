@@ -43,6 +43,14 @@ function serverErrorDetail(error: ServerErrorInstance): string {
     : message;
 }
 
+/** Mopidy's exception class name from the error data, when it is a non-empty string. */
+function serverErrorType(error: ServerErrorInstance): string | undefined {
+  const data = error.data;
+  if (typeof data !== "object" || data === null) return undefined;
+  const { type } = data as { type?: unknown };
+  return typeof type === "string" && type !== "" ? type : undefined;
+}
+
 export class MopidyClient {
   readonly url: string;
   private readonly callTimeoutMs: number;
@@ -182,7 +190,10 @@ export class MopidyClient {
   private mapError(error: unknown): unknown {
     if (error instanceof MopidyTimeoutError) return error;
     if (error instanceof ServerError)
-      return new MopidyServerError(serverErrorDetail(error));
+      return new MopidyServerError(
+        serverErrorDetail(error),
+        serverErrorType(error),
+      );
     if (error instanceof ConnectionError) {
       return error.message === IN_FLIGHT_CLOSE_MESSAGE
         ? new MopidyConnectionLostError()

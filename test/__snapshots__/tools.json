@@ -654,5 +654,764 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "tracklist_list",
+    "title": "List the tracklist",
+    "description": "List the Mopidy tracklist (the play queue) one page at a time. Each entry has its position (0 = first) and tlid; use tlids with tracklist_remove and positions with tracklist_move and tracklist_shuffle. Also returns the current entry, nextTlid (the entry that plays when the current track ends; null if playback will stop), the random/repeat/single/consume options, and the tracklist version, which changes whenever any client edits the tracklist. Pass nextOffset as offset for the next page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "default": 50,
+          "description": "Maximum number of items to return (1-200, default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "description": "Number of items to skip; pass nextOffset from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tlid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Tracklist ID of this entry in the current tracklist."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "0-based position in the tracklist; use it with tracklist_move and tracklist_shuffle."
+              }
+            },
+            "required": [
+              "uri",
+              "tlid",
+              "position"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Entries on this page, in tracklist order."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of items in the full list."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Offset of the next page; pass it as offset. Null when there are no more items."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "current": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "tlid": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Tracklist ID of the current entry."
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Position of the current entry."
+                }
+              },
+              "required": [
+                "tlid",
+                "position"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The entry that is playing or paused; null when there is none."
+        },
+        "nextTlid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tracklist ID of the entry that plays when the current track ends; null if playback will stop."
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "random": {
+              "type": "boolean",
+              "description": "Play in random order."
+            },
+            "repeat": {
+              "type": "boolean",
+              "description": "Start over after the last track."
+            },
+            "single": {
+              "type": "boolean",
+              "description": "Stop (or, with repeat, repeat) after the current track."
+            },
+            "consume": {
+              "type": "boolean",
+              "description": "Remove each track once it has played."
+            }
+          },
+          "required": [
+            "random",
+            "repeat",
+            "single",
+            "consume"
+          ],
+          "additionalProperties": false,
+          "description": "The tracklist playback options; change them with tracklist_set_options."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "nextOffset",
+        "version",
+        "current",
+        "nextTlid",
+        "options"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "tracklist_add",
+    "title": "Add to the tracklist",
+    "description": "Add tracks to the Mopidy tracklist (the play queue) by URI: at the end, or at position (0 = top). Album and playlist URIs, including stored playlists, add all their tracks in order; emptyPlaylists lists stored playlists that had no tracks. Returns the new entries (up to 50) with their tlids, how many were added, where the first one landed, and the new tracklist version. Adding does not start playback; use the playback tools for that. An added entry without a duration may not exist on the backend (or is a stream) and may fail to play. With position, pass expectedVersion from tracklist_list to fail instead of inserting at a stale position. A warning in the result means another client changed the tracklist at the same time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Track, album or playlist URIs, for example from library_search or library_browse, or stored playlist URIs. An album or playlist URI adds all its tracks in order. A URI listed twice is added twice."
+        },
+        "position": {
+          "description": "Position to insert the first track at (0 = top of the tracklist). A position past the end appends. Omit to append.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expectedVersion": {
+          "description": "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tlid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Tracklist ID of this entry in the current tracklist."
+              }
+            },
+            "required": [
+              "uri",
+              "tlid"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The new entries, first 50 only; call tracklist_list for the rest."
+        },
+        "addedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries added; compare it with what you expected, since URIs that resolve to nothing are skipped."
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Position of the first new entry; null if it was removed again before it could be read."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries in the tracklist after the add."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "emptyPlaylists": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Given stored playlists that had no tracks, so added nothing. Usually empty."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "added",
+        "addedCount",
+        "position",
+        "length",
+        "version",
+        "emptyPlaylists"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "tracklist_remove",
+    "title": "Remove from the tracklist",
+    "description": "Remove entries from the Mopidy tracklist, either by tlid (from tracklist_list) or every entry with one of the given track URIs. Provide exactly one of tlids or uris. Returns the removed entries (up to 50), their count, the tlids or URIs that matched nothing, and the new version. Removing the entry that is playing leaves no current entry; use the playback tools to start another.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tlids": {
+          "description": "Tracklist IDs (tlid) of the entries to remove, from tracklist_list.",
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "uris": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+          },
+          "description": "Remove every entry with one of these track URIs."
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Provide exactly one of tlids or uris."
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "Track URI; pass it to other tools as is."
+              },
+              "name": {
+                "description": "Track title.",
+                "type": "string"
+              },
+              "artists": {
+                "description": "Artist names.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "album": {
+                "description": "Album name.",
+                "type": "string"
+              },
+              "durationMs": {
+                "description": "Track length in milliseconds; absent when unknown.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "description": "Release date or year.",
+                "type": "string"
+              },
+              "trackNo": {
+                "description": "Track number on its album.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tlid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Tracklist ID of this entry in the current tracklist."
+              }
+            },
+            "required": [
+              "uri",
+              "tlid"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The removed entries, first 50 only."
+        },
+        "removedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries removed."
+        },
+        "notFound": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "Given tlids or URIs that matched no entry, in input order. Usually empty."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "removed",
+        "removedCount",
+        "notFound",
+        "version"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "tracklist_clear",
+    "title": "Clear the tracklist",
+    "description": "Remove every entry from the Mopidy tracklist. This also stops playback. Returns how many entries were removed and the new version. To remove only some entries, use tracklist_remove.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "removedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Entries in the tracklist just before clearing."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "removedCount",
+        "version"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "tracklist_move",
+    "title": "Move tracklist entries",
+    "description": "Move one entry, or count consecutive entries, of the Mopidy tracklist so that the first of them ends up at toPosition. Positions come from tracklist_list (0 = top); a toPosition past the end moves the entries to the end. For example, to play an entry next, move it to the current position + 1. Pass expectedVersion from tracklist_list to fail instead of moving the wrong entries if another client changed the tracklist.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fromPosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position of the first entry to move (0 = top)."
+        },
+        "count": {
+          "default": 1,
+          "description": "Number of consecutive entries to move.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "toPosition": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position the first moved entry should end up at (0 = top). A value past the end moves the entries to the end."
+        },
+        "expectedVersion": {
+          "description": "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "fromPosition",
+        "toPosition"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position the first moved entry ended up at."
+        },
+        "count": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries moved."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "count",
+        "version"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "tracklist_shuffle",
+    "title": "Shuffle the tracklist",
+    "description": "Shuffle the Mopidy tracklist once: all entries, or count entries starting at fromPosition. The previous order is lost. To keep the playing track first, start at the current position + 1. To play in random order without reordering the tracklist, use tracklist_set_options with random instead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fromPosition": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Position of the first entry to shuffle (0 = top); to keep the playing track and everything before it, use the current position + 1."
+        },
+        "count": {
+          "description": "Number of entries to shuffle; omit to shuffle to the end.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "expectedVersion": {
+          "description": "Tracklist version from tracklist_list or from the previous tracklist result without a warning. If the tracklist has changed since, nothing is changed and the call fails, so you can list it again.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "shuffledCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of entries shuffled."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tracklist version; Mopidy increases it whenever any client changes the tracklist. Pass it as expectedVersion to tracklist_add, tracklist_move or tracklist_shuffle, but only from a result without a warning."
+        },
+        "warning": {
+          "description": "Present only when another client (or consume mode) also changed the tracklist during this call. Then call tracklist_list before you use positions or pass version as expectedVersion.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shuffledCount",
+        "version"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    }
+  },
+  {
+    "name": "tracklist_set_options",
+    "title": "Set tracklist options",
+    "description": "Set the Mopidy tracklist playback options. Give only the options to change: random (play in random order), repeat (start over at the end), single (stop after the current track; repeat + single repeats the current track), consume (remove each track from the tracklist once played). Returns all four options and which ones changed. tracklist_list shows the current options.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "random": {
+          "description": "Play the tracklist in random order (without reordering it).",
+          "type": "boolean"
+        },
+        "repeat": {
+          "description": "Start over after the last track; with single, repeat the current track.",
+          "type": "boolean"
+        },
+        "single": {
+          "description": "Stop after the current track; with repeat, repeat the current track.",
+          "type": "boolean"
+        },
+        "consume": {
+          "description": "Remove each track from the tracklist once it has played.",
+          "type": "boolean"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Provide at least one of random, repeat, single, consume."
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "random": {
+          "type": "boolean",
+          "description": "Play in random order."
+        },
+        "repeat": {
+          "type": "boolean",
+          "description": "Start over after the last track."
+        },
+        "single": {
+          "type": "boolean",
+          "description": "Stop (or, with repeat, repeat) after the current track."
+        },
+        "consume": {
+          "type": "boolean",
+          "description": "Remove each track once it has played."
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "random",
+              "repeat",
+              "single",
+              "consume"
+            ]
+          },
+          "description": "Options this call changed; options that already had the requested value are not sent to Mopidy."
+        }
+      },
+      "required": [
+        "random",
+        "repeat",
+        "single",
+        "consume",
+        "changed"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
   }
 ]

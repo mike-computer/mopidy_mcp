@@ -38,13 +38,20 @@ export class FakeMopidy extends EventEmitter {
   readonly unexpectedCalls: RecordedCall[] = [];
   version = "4.0.0";
   uriSchemes = ["file", "youtube"];
+  /** Default answer for `core.playlists.get_uri_schemes`. */
+  playlistUriSchemes = ["m3u"];
 
   private hangCount = 0;
   private readonly failures: { message: string; data: unknown }[] = [];
+  private readonly methodFailures = new Map<
+    string,
+    { message: string; data: unknown }[]
+  >();
   private readonly pending = new Set<Pending>();
   private readonly answers = new Map<string, Answer>([
     ["core.get_version", () => this.version],
     ["core.get_uri_schemes", () => [...this.uriSchemes]],
+    ["core.playlists.get_uri_schemes", () => [...this.playlistUriSchemes]],
   ]);
 
   constructor(readonly options: Record<string, unknown> = {}) {
@@ -90,6 +97,18 @@ export class FakeMopidy extends EventEmitter {
     this.failures.push({ message, data });
   }
 
+  /**
+   * The next call of `method` only (by its Mopidy name) is answered with a
+   * JSON-RPC error, like `failNext`; other methods are answered normally. It is
+   * checked before `failNext`, and a method with a queued failure counts as
+   * scripted. Offline calls reject with ConnectionError and keep it queued.
+   */
+  failOn(method: string, message: string, data?: unknown): void {
+    const queue = this.methodFailures.get(method) ?? [];
+    queue.push({ message, data });
+    this.methodFailures.set(method, queue);
+  }
+
   /** Answer every hung call now (simulates a late response). */
   releaseHung(): void {
     for (const call of this.pending) {
@@ -110,7 +129,8 @@ export class FakeMopidy extends EventEmitter {
     }
     this.sent.push(method);
     this.calls.push({ method, params });
-    const failure = this.failures.shift();
+    const failure =
+      this.methodFailures.get(method)?.shift() ?? this.failures.shift();
     if (failure !== undefined) {
       const error = new ServerError(failure.message);
       if (failure.data !== undefined) error.data = failure.data;
@@ -132,7 +152,8 @@ export class FakeMopidy extends EventEmitter {
 
   /** Calls a method by its Mopidy name with the answer scripted by `respond`. */
   private request(method: string, params?: unknown): Promise<unknown> {
-    if (!this.answers.has(method)) {
+    const failureQueued = (this.methodFailures.get(method)?.length ?? 0) > 0;
+    if (!this.answers.has(method) && !failureQueued) {
       this.unexpectedCalls.push({ method, params });
       return Promise.reject(
         new Error(`FakeMopidy: no answer scripted for ${method}`),
@@ -165,6 +186,50 @@ export class FakeMopidy extends EventEmitter {
     lookup: (params: unknown) => this.request("core.library.lookup", params),
     getImages: (params: unknown) =>
       this.request("core.library.get_images", params),
+  };
+
+  readonly tracklist = {
+    add: (params?: unknown) => this.request("core.tracklist.add", params),
+    remove: (params?: unknown) => this.request("core.tracklist.remove", params),
+    clear: (params?: unknown) => this.request("core.tracklist.clear", params),
+    move: (params?: unknown) => this.request("core.tracklist.move", params),
+    shuffle: (params?: unknown) =>
+      this.request("core.tracklist.shuffle", params),
+    slice: (params?: unknown) => this.request("core.tracklist.slice", params),
+    getLength: (params?: unknown) =>
+      this.request("core.tracklist.get_length", params),
+    getVersion: (params?: unknown) =>
+      this.request("core.tracklist.get_version", params),
+    index: (params?: unknown) => this.request("core.tracklist.index", params),
+    getEotTlid: (params?: unknown) =>
+      this.request("core.tracklist.get_eot_tlid", params),
+    getRandom: (params?: unknown) =>
+      this.request("core.tracklist.get_random", params),
+    getRepeat: (params?: unknown) =>
+      this.request("core.tracklist.get_repeat", params),
+    getSingle: (params?: unknown) =>
+      this.request("core.tracklist.get_single", params),
+    getConsume: (params?: unknown) =>
+      this.request("core.tracklist.get_consume", params),
+    setRandom: (params?: unknown) =>
+      this.request("core.tracklist.set_random", params),
+    setRepeat: (params?: unknown) =>
+      this.request("core.tracklist.set_repeat", params),
+    setSingle: (params?: unknown) =>
+      this.request("core.tracklist.set_single", params),
+    setConsume: (params?: unknown) =>
+      this.request("core.tracklist.set_consume", params),
+  };
+
+  readonly playback = {
+    getCurrentTlTrack: (params?: unknown) =>
+      this.request("core.playback.get_current_tl_track", params),
+  };
+
+  readonly playlists = {
+    lookup: (params?: unknown) => this.request("core.playlists.lookup", params),
+    getUriSchemes: (params?: unknown) =>
+      this.request("core.playlists.get_uri_schemes", params),
   };
 
   /** Number of times connect() actually opened a (simulated) WebSocket. */

@@ -173,3 +173,136 @@ describe("FakeMopidy", () => {
     });
   });
 });
+
+describe("FakeMopidy tracklist, playback and playlists", () => {
+  it("returns a scripted core.tracklist.slice answer and records it with its params", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.tracklist.slice", [{ tlid: 1 }]);
+    await expect(fake.tracklist.slice({ start: 0, end: 50 })).resolves.toEqual([
+      { tlid: 1 },
+    ]);
+    expect(fake.calls).toEqual([
+      { method: "core.tracklist.slice", params: { start: 0, end: 50 } },
+    ]);
+  });
+
+  it("rejects an unscripted core.tracklist.clear and records it in unexpectedCalls", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    await expect(fake.tracklist.clear()).rejects.toThrow(
+      "core.tracklist.clear",
+    );
+    expect(fake.unexpectedCalls).toEqual([
+      { method: "core.tracklist.clear", params: undefined },
+    ]);
+  });
+
+  it("routes every tracklist, playback and playlists method under its Mopidy name", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    const methods = {
+      add: "add",
+      remove: "remove",
+      clear: "clear",
+      move: "move",
+      shuffle: "shuffle",
+      slice: "slice",
+      getLength: "get_length",
+      getVersion: "get_version",
+      index: "index",
+      getEotTlid: "get_eot_tlid",
+      getRandom: "get_random",
+      getRepeat: "get_repeat",
+      getSingle: "get_single",
+      getConsume: "get_consume",
+      setRandom: "set_random",
+      setRepeat: "set_repeat",
+      setSingle: "set_single",
+      setConsume: "set_consume",
+    } as const;
+    for (const name of Object.values(methods))
+      fake.respond(`core.tracklist.${name}`, null);
+    fake.respond("core.playback.get_current_tl_track", null);
+    fake.respond("core.playlists.lookup", null);
+    for (const key of Object.keys(methods) as (keyof typeof methods)[])
+      await fake.tracklist[key]({});
+    await fake.playback.getCurrentTlTrack();
+    await fake.playlists.lookup({ uri: "m3u:a" });
+    await fake.playlists.getUriSchemes();
+    expect(fake.sent).toEqual([
+      ...Object.values(methods).map((name) => `core.tracklist.${name}`),
+      "core.playback.get_current_tl_track",
+      "core.playlists.lookup",
+      "core.playlists.get_uri_schemes",
+    ]);
+    expect(fake.unexpectedCalls).toEqual([]);
+  });
+
+  it("answers fake.playlists.getUriSchemes() with m3u without scripting", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    await expect(fake.playlists.getUriSchemes()).resolves.toEqual(["m3u"]);
+    fake.playlistUriSchemes = ["m3u", "spotify"];
+    await expect(fake.playlists.getUriSchemes()).resolves.toEqual([
+      "m3u",
+      "spotify",
+    ]);
+  });
+
+  it("failOn fails only the next call of that method", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.tracklist.get_length", 5);
+    fake.respond("core.tracklist.move", null);
+    const data = { type: "AssertionError", message: "m" };
+    fake.failOn("core.tracklist.move", "Application error", data);
+    await expect(fake.tracklist.getLength()).resolves.toBe(5);
+    const error: unknown = await fake.tracklist
+      .move({ start: 0, end: 1, to_position: 2 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServerError);
+    expect((error as InstanceType<typeof ServerError>).data).toEqual(data);
+    expect(fake.calls.map((call) => call.method)).toEqual([
+      "core.tracklist.get_length",
+      "core.tracklist.move",
+    ]);
+    await expect(
+      fake.tracklist.move({ start: 0, end: 1, to_position: 2 }),
+    ).resolves.toBeNull();
+  });
+
+  it("failOn is checked before failNext", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.respond("core.tracklist.move", null);
+    fake.failNext("next");
+    fake.failOn("core.tracklist.move", "on move");
+    await expect(fake.tracklist.move({})).rejects.toThrow("on move");
+    await expect(fake.getVersion()).rejects.toThrow("next");
+  });
+
+  it("a method with only a queued failOn is not an unexpected call", async () => {
+    const fake = new FakeMopidy();
+    fake.goOnline();
+    fake.failOn("core.tracklist.add", "Application error");
+    await expect(fake.tracklist.add({ uris: ["file:///a"] })).rejects.toThrow(
+      ServerError,
+    );
+    expect(fake.unexpectedCalls).toEqual([]);
+    expect(fake.calls).toEqual([
+      { method: "core.tracklist.add", params: { uris: ["file:///a"] } },
+    ]);
+  });
+
+  it("failOn while offline rejects with ConnectionError and keeps the failure queued", async () => {
+    const fake = new FakeMopidy();
+    fake.respond("core.tracklist.move", null);
+    fake.failOn("core.tracklist.move", "Application error");
+    await expect(fake.tracklist.move({})).rejects.toBeInstanceOf(
+      ConnectionError,
+    );
+    fake.goOnline();
+    await expect(fake.tracklist.move({})).rejects.toBeInstanceOf(ServerError);
+  });
+});

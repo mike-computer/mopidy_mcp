@@ -4,8 +4,10 @@ import type {
   AlbumModel,
   ArtistModel,
   ImageModel,
+  PlaylistModel,
   RefModel,
   SearchResultModel,
+  TlTrackModel,
   TrackModel,
 } from "../../src/mopidy/models.js";
 
@@ -80,4 +82,22 @@ export function image(
   height: number | null = null,
 ): ImageModel {
   return { __model__: "Image", uri, width, height };
+}
+
+/** A stored playlist as m3u returns it: tracks with only `uri` and `name`. */
+export function playlist(uri: string, trackUris: string[]): PlaylistModel {
+  return {
+    __model__: "Playlist",
+    uri,
+    name: uri,
+    tracks: trackUris.map((trackUri) => track({ uri: trackUri })),
+    last_modified: null,
+  };
+}
+
+export function tlTrack(
+  tlid: number,
+  fields: Partial<TrackModel> & { uri: string },
+): TlTrackModel {
+  return { __model__: "TlTrack", tlid, track: track(fields) };
 }

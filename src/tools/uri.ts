@@ -1,7 +1,10 @@
-// Mopidy URI inputs and the scheme check on empty results (design.md D6, S5).
+// Mopidy URI inputs, the scheme check on empty results (design.md D6, S5) and
+// the stored-playlist expansion shared by the tracklist and playlists tools.
 import { z } from "zod";
 import type { MopidyClient } from "../mopidy/client.js";
 import { MopidyUnknownUriError } from "../mopidy/errors.js";
+import type { PlaylistModel } from "../mopidy/models.js";
+import { playlistsApi } from "../mopidy/playlists.js";
 
 const uriString = () =>
   z
@@ -57,4 +60,43 @@ export async function assertSchemesEnabled(
   const { unhandled, enabledSchemes } = await findUnhandledUris(client, uris);
   if (unhandled.length > 0)
     throw new MopidyUnknownUriError(unhandled, enabledSchemes);
+}
+
+/**
+ * Replaces each URI that Mopidy knows as a stored playlist by its track URIs,
+ * in playlist order, at its place. Mopidy's tracklist.add resolves URIs through
+ * the library, which does not resolve m3u playlist URIs, so they would add
+ * nothing. Only URIs whose scheme stores playlists are looked up, each distinct
+ * one once; a URI lookup returns null for is kept as is (a backend may use the
+ * scheme for tracks too). `emptyPlaylists` lists the distinct input playlists
+ * without tracks, in input order. Request errors propagate.
+ */
+export async function expandPlaylistUris(
+  client: MopidyClient,
+  uris: readonly string[],
+): Promise<{ uris: string[]; emptyPlaylists: string[] }> {
+  const schemes = new Set(
+    await client.call((mopidy) => playlistsApi(mopidy).getUriSchemes()),
+  );
+  const candidates = [
+    ...new Set(uris.filter((uri) => schemes.has(uriScheme(uri)))),
+  ];
+  if (candidates.length === 0) return { uris: [...uris], emptyPlaylists: [] };
+  const found = await client.call((mopidy) =>
+    Promise.all(candidates.map((uri) => playlistsApi(mopidy).lookup(uri))),
+  );
+  const playlists = new Map<string, PlaylistModel>();
+  candidates.forEach((uri, i) => {
+    const playlist = found[i];
+    if (playlist !== null && playlist !== undefined)
+      playlists.set(uri, playlist);
+  });
+  return {
+    uris: uris.flatMap(
+      (uri) => playlists.get(uri)?.tracks.map((track) => track.uri) ?? [uri],
+    ),
+    emptyPlaylists: candidates.filter(
+      (uri) => playlists.get(uri)?.tracks.length === 0,
+    ),
+  };
 }
