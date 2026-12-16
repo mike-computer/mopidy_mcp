@@ -53,7 +53,7 @@ All tests live in `src/tools/mixer.test.ts`.
 
 All tests live in `src/tools/playlists.test.ts`.
 
-- [ ] 3.1 Add `src/tools/playlists.ts` with `playlists_list` (D4) and export `playlistsTools`; add it to `ALL_TOOLS`. Create `src/tools/playlists.test.ts` with the `unexpectedCalls` `afterEach`. Verify with tests for playlists "List playlists of all backends", "No playlists", "Playlist list is paginated" and "List playlists while Mopidy is offline".
+- [x] 3.1 Add `src/tools/playlists.ts` with `playlists_list` (D4) and export `playlistsTools`; add it to `ALL_TOOLS`. Create `src/tools/playlists.test.ts` with the `unexpectedCalls` `afterEach`. Verify with tests for playlists "List playlists of all backends", "No playlists", "Playlist list is paginated" and "List playlists while Mopidy is offline".
 - [ ] 3.2 Add `playlists_get` (D5) and the private `explainMissingPlaylist` helper (D6). Verify with tests for playlists:
   - "View a playlist's tracks" (assert the exact compact tracks with `position`)
   - "Playlist tracks are paginated"

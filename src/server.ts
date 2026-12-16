@@ -6,6 +6,7 @@ import type { Config } from "./config.js";
 import type { MopidyClient } from "./mopidy/client.js";
 import { libraryTools } from "./tools/library.js";
 import { mixerTools } from "./tools/mixer.js";
+import { playlistsTools } from "./tools/playlists.js";
 import { registerTools, type Tool } from "./tools/registry.js";
 import { serverTools } from "./tools/server.js";
 import { tracklistTools } from "./tools/tracklist.js";
@@ -17,6 +18,7 @@ export const ALL_TOOLS: readonly Tool[] = [
   ...libraryTools,
   ...tracklistTools,
   ...mixerTools,
+  ...playlistsTools,
 ];
 
 export interface ServerDeps {
