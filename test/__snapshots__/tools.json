@@ -1459,5 +1459,68 @@
       "destructiveHint": false,
       "idempotentHint": true
     }
+  },
+  {
+    "name": "mixer_set_state",
+    "title": "Set volume and mute",
+    "description": "Change Mopidy's volume and/or mute state. Give volume for an absolute level (0-100), or volumeChange for a relative step (for example -10), clamped to 0-100; not both. mute true/false mutes or unmutes independently of the volume. Provide at least one of volume, volumeChange or mute. When both a volume and mute are given, muting happens before the volume change and unmuting after it, so nothing plays at the wrong level. Returns the volume and mute state read back from Mopidy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "description": "Absolute volume to set, 0-100 (linear).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "volumeChange": {
+          "description": "Relative volume change, for example 10 for louder or -10 for quieter. The result is clamped to 0-100.",
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "mute": {
+          "description": "true to mute, false to unmute. Mute is independent of the volume.",
+          "type": "boolean"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Volume from 0 to 100 (linear); null when Mopidy cannot report it."
+        },
+        "mute": {
+          "description": "true when muted; null when Mopidy cannot report it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "volume",
+        "mute"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    }
   }
 ]

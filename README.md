@@ -114,6 +114,7 @@ Flags take precedence over environment variables.
 | `tracklist_shuffle`     | `tracklist` | no        | Shuffle the whole tracklist or a range of it once.                                        |
 | `tracklist_set_options` | `tracklist` | no        | Set the random, repeat, single and consume options.                                       |
 | `mixer_get_state`       | `mixer`     | yes       | Volume (0-100) and mute state; null when Mopidy cannot report them.                       |
+| `mixer_set_state`       | `mixer`     | no        | Set an absolute or relative volume and/or mute; returns the state read back.              |
 
 ## Development
 
