@@ -6,11 +6,12 @@ import {
   emptyPlaylistsError,
   MopidyServerError,
   MopidyUnknownUriError,
+  notInTracklistError,
   tracklistChangedError,
   tracklistFullError,
 } from "../mopidy/errors.js";
 import { playbackApi } from "../mopidy/playback.js";
-import { tracklistApi } from "../mopidy/tracklist.js";
+import { tracklistApi, type TracklistCriteria } from "../mopidy/tracklist.js";
 import { formatTlTrack, tlTrackOutput } from "./format.js";
 import { pageInput, pageNextOffset, pageOutput } from "./pagination.js";
 import { defineTool, type Tool } from "./registry.js";
@@ -277,4 +278,84 @@ const add = defineTool({
   },
 });
 
-export const tracklistTools: readonly Tool[] = [list, add];
+const remove = defineTool({
+  name: "tracklist_remove",
+  toolset: "tracklist",
+  title: "Remove from the tracklist",
+  description:
+    "Remove entries from the Mopidy tracklist, either by tlid (from tracklist_list) or every entry with one of the given track URIs. Provide exactly one of tlids or uris. Returns the removed entries (up to 50), their count, the tlids or URIs that matched nothing, and the new version. Removing the entry that is playing leaves no current entry; use the playback tools to start another.",
+  inputSchema: z
+    .object({
+      tlids: z
+        .array(z.number().int().min(1))
+        .min(1)
+        .max(200)
+        .optional()
+        .describe(
+          "Tracklist IDs (tlid) of the entries to remove, from tracklist_list.",
+        ),
+      uris: urisField(
+        "Remove every entry with one of these track URIs.",
+        50,
+      ).optional(),
+    })
+    .describe("Provide exactly one of tlids or uris.")
+    .refine(
+      (input) => (input.tlids === undefined) !== (input.uris === undefined),
+      "Provide exactly one of tlids or uris.",
+    ),
+  outputSchema: z.object({
+    removed: z
+      .array(tlTrackOutput)
+      .describe("The removed entries, first 50 only."),
+    removedCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Number of entries removed."),
+    notFound: z
+      .array(z.union([z.number().int(), z.string()]))
+      .describe(
+        "Given tlids or URIs that matched no entry, in input order. Usually empty.",
+      ),
+    version: versionOutput,
+    warning: warningOutput,
+  }),
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+  },
+  handler: async ({ tlids, uris }, { client }) => {
+    const before = await client.call((mopidy) =>
+      tracklistApi(mopidy).getVersion(),
+    );
+    // The schema guarantees exactly one non-empty list; the façade refuses
+    // empty criteria as a second line (design.md R6).
+    const criteria: TracklistCriteria =
+      tlids === undefined ? { uri: uris ?? [] } : { tlid: tlids };
+    const removed = await client.call((mopidy) =>
+      tracklistApi(mopidy).remove(criteria),
+    );
+    const given: (number | string)[] = tlids ?? uris ?? [];
+    const matched = new Set<number | string>(
+      tlids === undefined
+        ? removed.map((entry) => entry.track.uri)
+        : removed.map((entry) => entry.tlid),
+    );
+    if (removed.length === 0)
+      throw notInTracklistError("remove from the tracklist", given);
+    const after = await client.call((mopidy) =>
+      tracklistApi(mopidy).getVersion(),
+    );
+    return {
+      removed: removed.slice(0, MAX_ECHOED).map(formatTlTrack),
+      removedCount: removed.length,
+      notFound: [...new Set(given)].filter((item) => !matched.has(item)),
+      version: after,
+      ...concurrentChangeWarning(before, after),
+    };
+  },
+});
+
+export const tracklistTools: readonly Tool[] = [list, add, remove];

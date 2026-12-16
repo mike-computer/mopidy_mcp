@@ -86,7 +86,7 @@ All tool tests live in `src/tools/tracklist.test.ts`. Task 2.1 creates the file 
 
 ## 3. Mutating tools
 
-- [ ] 3.1 Add `tracklist_remove` (D5) with its pre-read and post-read (D11). Verify with tests for:
+- [x] 3.1 Add `tracklist_remove` (D5) with its pre-read and post-read (D11). Verify with tests for:
   - "Remove entries by tlid", "Remove every entry of a URI", "Remove with some tlids not in the tracklist"
   - "Remove entries that are not in the tracklist"
   - server-runtime "Long item lists in precondition messages are truncated" (eight unknown tlids through the tool)

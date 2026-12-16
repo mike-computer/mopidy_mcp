@@ -593,3 +593,167 @@ describe("tracklist_add with stored playlists", () => {
     expect(result.text).toContain("Enabled URI schemes: file, youtube.");
   });
 });
+
+describe("tracklist_remove", () => {
+  /** Scripts core.tracklist.remove to remove the matching entries of `list`. */
+  function scriptRemove(list: TlTrackModel[], versions = [7, 8]): void {
+    fake.respond("core.tracklist.remove", (params) => {
+      const { criteria } = params as {
+        criteria: { tlid?: number[]; uri?: string[] };
+      };
+      return list.filter(
+        (entry) =>
+          (criteria.tlid?.includes(entry.tlid) ?? true) &&
+          (criteria.uri?.includes(entry.track.uri) ?? true),
+      );
+    });
+    scriptVersions(...versions);
+  }
+
+  it("Remove entries by tlid", async () => {
+    const client = await setup();
+    scriptRemove(entries(3));
+    const result = await call(client, "tracklist_remove", { tlids: [1, 3] });
+    expect(callsOf("core.tracklist.remove")).toEqual([
+      {
+        method: "core.tracklist.remove",
+        params: { criteria: { tlid: [1, 3] } },
+      },
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      removed: [
+        { tlid: 1, uri: "file:///music/track-1.wav" },
+        { tlid: 3, uri: "file:///music/track-3.wav" },
+      ],
+      removedCount: 2,
+      notFound: [],
+      version: 8,
+    });
+  });
+
+  it("Remove every entry of a URI", async () => {
+    const client = await setup();
+    scriptRemove([
+      tlTrack(1, { uri: TONE_440 }),
+      tlTrack(2, { uri: TONE_523 }),
+      tlTrack(4, { uri: TONE_440 }),
+    ]);
+    const result = await call(client, "tracklist_remove", {
+      uris: [TONE_440],
+    });
+    expect(callsOf("core.tracklist.remove")).toEqual([
+      {
+        method: "core.tracklist.remove",
+        params: { criteria: { uri: [TONE_440] } },
+      },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      removedCount: 2,
+      notFound: [],
+    });
+  });
+
+  it("Remove with some tlids not in the tracklist", async () => {
+    const client = await setup();
+    scriptRemove(entries(1));
+    const result = await call(client, "tracklist_remove", {
+      tlids: [1, 9999],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      removed: [{ tlid: 1 }],
+      notFound: [9999],
+    });
+  });
+
+  it("reports URIs that matched no entry in notFound", async () => {
+    const client = await setup();
+    scriptRemove([tlTrack(1, { uri: TONE_440 })]);
+    const result = await call(client, "tracklist_remove", {
+      uris: [TONE_523, TONE_440],
+    });
+    expect(result.structuredContent).toMatchObject({ notFound: [TONE_523] });
+  });
+
+  it("Remove entries that are not in the tracklist", async () => {
+    const client = await setup();
+    scriptRemove(entries(3));
+    const result = await call(client, "tracklist_remove", { tlids: [9999] });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/^Cannot remove from the tracklist:/);
+    expect(result.text).toContain("tlid 9999");
+    expect(result.text).toContain("may already have been removed");
+    expect(result.text).toContain("tracklist_list");
+  });
+
+  it("Long item lists in precondition messages are truncated", async () => {
+    const client = await setup();
+    scriptRemove(entries(3));
+    const result = await call(client, "tracklist_remove", {
+      tlids: [101, 102, 103, 104, 105, 106, 107, 108],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "tlid 101, tlid 102, tlid 103, tlid 104, tlid 105 and 3 more",
+    );
+    expect(result.text).not.toContain("tlid 106");
+  });
+
+  it.each([
+    ["both", { tlids: [1], uris: [TONE_440] }],
+    ["neither", {}],
+  ])(
+    "Remove requires exactly one of tlids or uris (%s)",
+    async (_name, args) => {
+      const client = await setup();
+      const result = await call(client, "tracklist_remove", args);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("Provide exactly one of tlids or uris.");
+      expect(fake.calls).toEqual([]);
+    },
+  );
+
+  it.each([[{ tlids: [] }], [{ uris: [] }]])(
+    "Remove never sends empty criteria: %j",
+    async (args) => {
+      const client = await setup();
+      const result = await call(client, "tracklist_remove", args);
+      expect(result.isError).toBe(true);
+      expect(fake.calls).toEqual([]);
+    },
+  );
+
+  it("No warning when only this call changed the tracklist", async () => {
+    const client = await setup();
+    scriptRemove(entries(3), [7, 8]);
+    const result = await call(client, "tracklist_remove", { tlids: [1] });
+    expect(result.structuredContent).toMatchObject({ version: 8 });
+    expect(result.structuredContent).not.toHaveProperty("warning");
+  });
+
+  it("reports a concurrent change during a remove", async () => {
+    const client = await setup();
+    scriptRemove(entries(3), [7, 10]);
+    const result = await call(client, "tracklist_remove", { tlids: [1] });
+    expect(result.structuredContent?.warning).toContain("from 7 to 10");
+  });
+
+  it("Remove times out", async () => {
+    const client = await setup([], { callTimeoutMs: 1000 });
+    scriptRemove(entries(3));
+    // Hang the request that follows the pre-read: the remove itself.
+    let preRead = true;
+    fake.respond("core.tracklist.get_version", () => {
+      if (preRead) fake.hangNext();
+      preRead = false;
+      return 7;
+    });
+    vi.useFakeTimers();
+    const pending = call(client, "tracklist_remove", { tlids: [1] });
+    await vi.advanceTimersByTimeAsync(1000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("may still have been applied");
+    expect(callsOf("core.tracklist.remove")).toHaveLength(1);
+  });
+});
