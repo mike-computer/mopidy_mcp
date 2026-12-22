@@ -22,12 +22,7 @@ async function settle(): Promise<void> {
 }
 
 function emitTrackStarted(tlid: number): void {
-  fake.emitEvent(
-    "track_playback_started",
-    eventPayload({
-      tl_track: tlTrack(tlid, { uri: `file:///music/${String(tlid)}.wav` }),
-    }),
-  );
+  fake.emitEvent("track_playback_started", trackStartedPayload(tlid));
 }
 
 function tlids(events: { data: Record<string, unknown> }[]): unknown[] {
@@ -47,12 +42,45 @@ beforeEach(async () => {
   );
 });
 
+/** Closes what `startProcess` opened, after the test's own connection. */
+const cleanups: (() => Promise<void>)[] = [];
+
 afterEach(async () => {
   await connection.close();
   mopidyEvents?.close();
   await mopidy.close();
+  for (const cleanup of cleanups.splice(0)) await cleanup();
   vi.restoreAllMocks();
 });
+
+/**
+ * A second, independent mopidy-mcp process: its own Mopidy client, events
+ * extension and connection, as after a server restart.
+ */
+async function startProcess(): Promise<{
+  fake: FakeMopidy;
+  client: Client;
+}> {
+  const created = createFakeClient();
+  const config = loadConfig([], {});
+  const events = createMopidyEvents(created.client, config);
+  const deps = { client: created.client, config, events: events?.extension };
+  const other = await connectModernClient((context) =>
+    createServer(deps, context),
+  );
+  cleanups.push(async () => {
+    await other.close();
+    events?.close();
+    await created.client.close();
+  });
+  return { fake: created.fake, client: other.client };
+}
+
+function trackStartedPayload(tlid: number): Record<string, unknown> {
+  return eventPayload({
+    tl_track: tlTrack(tlid, { uri: `file:///music/${String(tlid)}.wav` }),
+  });
+}
 
 describe("poll delivery", () => {
   it("First poll starts from now", async () => {
@@ -86,5 +114,94 @@ describe("poll delivery", () => {
     expect(result.hasMore).toBe(false);
     expect(result.cursor).not.toBe(first.cursor);
     expect(fake.sent).toEqual([]);
+  });
+
+  it("Poll returns at most maxEvents events", async () => {
+    const first = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    emitTrackStarted(1);
+    emitTrackStarted(2);
+    emitTrackStarted(3);
+    await settle();
+    const page1 = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: first.cursor,
+      maxEvents: 2,
+    });
+    expect(tlids(page1.events)).toEqual([1, 2]);
+    expect(page1.hasMore).toBe(true);
+    const page2 = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: page1.cursor,
+      maxEvents: 2,
+    });
+    expect(tlids(page2.events)).toEqual([3]);
+    expect(page2.hasMore).toBe(false);
+    expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("cursors", () => {
+  it("Cursor older than the buffer reports a gap", async () => {
+    const first = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    for (let tlid = 1; tlid <= 1001; tlid += 1) emitTrackStarted(tlid);
+    await settle();
+    const result = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: first.cursor,
+      maxEvents: 10,
+    });
+    expect(result.truncated).toBe(true);
+    expect(tlids(result.events)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(result.hasMore).toBe(true);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Cursor from a previous server process reports a gap", async () => {
+    const old = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    const next = await startProcess();
+    const result = await pollEvents(next.client, {
+      name: TRACK_STARTED,
+      cursor: old.cursor,
+    });
+    expect(result.truncated).toBe(true);
+    expect(result.events).toEqual([]);
+    expect(result.hasMore).toBe(false);
+    expect(typeof result.cursor).toBe("string");
+    expect(result.cursor).not.toBe(old.cursor);
+    expect(next.fake.sent).toEqual([]);
+  });
+
+  it("Cursor from a previous server process delivers held events on the next poll", async () => {
+    const old = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    const next = await startProcess();
+    next.fake.emitEvent("track_playback_started", trackStartedPayload(1));
+    next.fake.emitEvent("track_playback_started", trackStartedPayload(2));
+    await settle();
+    const gap = await pollEvents(next.client, {
+      name: TRACK_STARTED,
+      cursor: old.cursor,
+    });
+    expect(gap.truncated).toBe(true);
+    expect(gap.events).toEqual([]);
+    expect(gap.hasMore).toBe(true);
+    const held = await pollEvents(next.client, {
+      name: TRACK_STARTED,
+      cursor: gap.cursor,
+    });
+    expect(held.truncated).toBe(false);
+    expect(tlids(held.events)).toEqual([1, 2]);
+    expect(next.fake.sent).toEqual([]);
   });
 });

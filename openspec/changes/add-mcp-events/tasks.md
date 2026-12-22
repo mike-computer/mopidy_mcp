@@ -76,7 +76,7 @@ Rules for every task:
 
 ## 4. Poll limits and cursors
 
-- [ ] 4.1 Verify the poll bounds of design.md D9 with tests in `src/events/delivery.test.ts`:
+- [x] 4.1 Verify the poll bounds of design.md D9 with tests in `src/events/delivery.test.ts`:
   - "Poll returns at most maxEvents events"
   - "Cursor older than the buffer reports a gap": 1001 emits of `track_playback_started` with tlids 1 to 1001; the first event has tlid 2
   - "Cursor from a previous server process reports a gap": a cursor from one `createMopidyEvents` instance, polled on a second instance built from a fresh fake client; `events: []`, `truncated: true`, `hasMore: false`
