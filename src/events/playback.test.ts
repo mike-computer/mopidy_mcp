@@ -232,6 +232,37 @@ describe("playback.track_started", () => {
     );
     expect(fake.sent).toEqual([]);
   });
+
+  it("Malformed track start is dropped when the SDK rejects the payload", async () => {
+    const cursor = await startPoll(TRACK_STARTED);
+    // Parses as a Mopidy track, but trackNo must be an integer in payloadSchema.
+    fake.emitEvent(
+      "track_playback_started",
+      eventPayload({
+        tl_track: tlTrack(4, {
+          uri: "file:///music/tone-440.wav",
+          track_no: 1.5,
+        }),
+      }),
+    );
+    fake.emitEvent(
+      "track_playback_started",
+      eventPayload({
+        tl_track: tlTrack(5, { uri: "file:///music/tone-523.wav" }),
+      }),
+    );
+    await settle();
+    const result = await pollEvents(connection.client, {
+      name: TRACK_STARTED,
+      cursor,
+    });
+    expect(
+      result.events.map((event) => (event.data.track as { tlid: number }).tlid),
+    ).toEqual([5]);
+    const logged = stderr.mock.calls.map(([text]) => String(text)).join("");
+    expect(logged).toContain("MCP events error");
+    expect(fake.sent).toEqual([]);
+  });
 });
 
 describe("playback.state_changed", () => {

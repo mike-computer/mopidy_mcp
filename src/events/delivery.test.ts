@@ -56,6 +56,7 @@ afterEach(async () => {
   mopidyEvents?.close();
   await mopidy.close();
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

@@ -335,7 +335,7 @@ export const playbackEventTypes: readonly EventType[]; // [trackStarted, stateCh
 
 // src/events/extension.ts
 export const ALL_EVENT_TYPES: readonly EventType[] = playbackEventTypes;
-export const EVENT_LIMITS = {
+const EVENT_LIMITS = {
   bufferMaxAgeMs: 600_000, bufferMaxEvents: 1000, nextPollMs: 5000,
   heartbeatMs: 30_000, maxSubscriptions: 1024,
 } as const;
@@ -451,7 +451,7 @@ The `ext/events` API is marked experimental: "may change in a minor release". A 
 | `TrackFields`, `TlTrackFields`, widened `formatTrack` / `formatTlTrack` | `src/tools/format.ts` | existing tools, `src/events/playback.ts` |
 | `EventType`, `defineEventType`, `selectEventTypes` | `src/events/registry.ts` | `playback.ts`, `extension.ts` |
 | `playbackEventTypes` | `src/events/playback.ts` | `extension.ts` |
-| `ALL_EVENT_TYPES`, `EVENT_LIMITS`, `MopidyEvents`, `createMopidyEvents` | `src/events/extension.ts` | `src/index.ts`, tests, `test/docs.test.ts` |
+| `ALL_EVENT_TYPES`, `MopidyEvents`, `createMopidyEvents` (`EVENT_LIMITS` stays module-private: nothing outside the file reads it, and knip rejects unused exports) | `src/events/extension.ts` | `src/index.ts`, tests, `test/docs.test.ts` |
 | `ServerDeps.events` | `src/server.ts` | `src/index.ts`, tests |
 | `connectModernClient(factory)`: an `InMemoryTransport` pair, `serveStdio(factory, { transport })` and a `Client` pinned to 2026-07-28; returns `{ client, close() }` | `test/helpers/connect.ts` | event tests (and available to resource tests) |
 | `eventPayload(model)`: deep copy that renames `__model__` to `model`, as Mopidy event payloads do (E5) | `test/helpers/models.ts` | event tests |
