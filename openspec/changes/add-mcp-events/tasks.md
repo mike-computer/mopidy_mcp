@@ -114,7 +114,7 @@ Rules for every task:
 
 ## 7. Smoke run against the dev Mopidy
 
-- [ ] 7.1 Add `test/integration/events.test.ts` (run with `pnpm test:integration`, which is not part of `pnpm check`). Use only `file:///music`. Reuse the reset of `useServer()` from `test/integration/helpers.ts` before each test. For the events client, spawn `src/index.ts` over `StdioClientTransport` the way `helpers.ts` does, but with a `Client` pinned to `2026-07-28`. Keep in mind that `playback_pause` fails while stopped, and that `playback_next` while stopped emits nothing. Test names repeat these scenario titles, with this setup per step:
+- [x] 7.1 Add `test/integration/events.test.ts` (run with `pnpm test:integration`, which is not part of `pnpm check`). Use only `file:///music`. Reuse the reset of `useServer()` from `test/integration/helpers.ts` before each test. For the events client, spawn `src/index.ts` over `StdioClientTransport` the way `helpers.ts` does, but with a `Client` pinned to `2026-07-28`. Keep in mind that `playback_pause` fails while stopped, and that `playback_next` while stopped emits nothing. Test names repeat these scenario titles, with this setup per step:
   - "Track start delivered with a compact track":
     1. poll `playback.track_started` with `cursor: null` (Mopidy is stopped with an empty tracklist after the reset)
     2. `tracklist_add` `file:///music/tone-440.wav`, then `playback_play`
