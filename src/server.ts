@@ -1,7 +1,7 @@
 // Server factory: builds one configured McpServer. The SDK calls it per stdio
 // connection and per HTTP request, so it must stay cheap; long-lived state
 // lives in the MopidyClient passed in (design.md D2).
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type ServerExtension } from "@modelcontextprotocol/server";
 import type { Config } from "./config.js";
 import type { MopidyClient } from "./mopidy/client.js";
 import {
@@ -39,6 +39,12 @@ export interface ServerDeps {
   config: Config;
   /** Present when at least one resource is enabled (src/index.ts). */
   resourceUpdates?: ResourceUpdates | undefined;
+  /**
+   * The MCP Events extension, present when at least one event type is
+   * enabled (src/events/extension.ts). The SDK serves it to 2026-07-28
+   * connections only.
+   */
+  events?: ServerExtension | undefined;
 }
 
 /**
@@ -49,7 +55,10 @@ export function createServer(
   deps: ServerDeps,
   context?: { era: "legacy" | "modern" },
 ): McpServer {
-  const server = new McpServer({ name: "mopidy-mcp", version: VERSION });
+  const server = new McpServer(
+    { name: "mopidy-mcp", version: VERSION },
+    deps.events === undefined ? {} : { extensions: [deps.events] },
+  );
   registerTools(server, ALL_TOOLS, deps);
   const resources = selectResources(ALL_RESOURCES, deps.config);
   if (resources.length === 0) return server;

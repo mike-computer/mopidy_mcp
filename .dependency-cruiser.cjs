@@ -16,11 +16,32 @@ module.exports = {
     {
       name: "tools-are-transport-agnostic",
       comment:
-        "Tool and resource modules must not depend on transports or the Node HTTP package.",
+        "Tool, resource and event modules must not depend on transports or the Node HTTP package.",
       severity: "error",
-      from: { path: "^src/(tools|resources)/" },
+      from: { path: "^src/(tools|resources|events)/" },
       to: {
         path: ["^src/transports/", "node_modules/@modelcontextprotocol/node/"],
+      },
+    },
+    {
+      name: "events-extension-only-in-events",
+      comment:
+        "Only src/events/** may import the experimental MCP Events extension, so the beta feature stays removable (add-mcp-events design.md D10).",
+      severity: "error",
+      from: { pathNot: "^src/events/" },
+      to: {
+        path: "node_modules/@modelcontextprotocol/server/dist/ext/events/",
+      },
+    },
+    {
+      name: "events-independent-of-resources",
+      comment:
+        "MCP events and state resources share only MopidyClient.onEvent (add-mcp-events design.md D6).",
+      severity: "error",
+      from: { path: "^src/(events|resources)/" },
+      to: {
+        path: "^src/(events|resources)/",
+        pathNot: "^src/$1/",
       },
     },
     {

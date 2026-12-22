@@ -34,7 +34,7 @@ Rules for every task:
   - new `src/events/registry.test.ts`: "selectEventTypes keeps only the event types of enabled toolsets" (two dummy types from `defineEventType` in `playback` and `mixer`; `--toolsets mixer` keeps only the second, the default keeps both)
 
   `collectEventNotifications`, `pollEvents` and `openEventStream` need a server with events; task 2.4 exercises them.
-- [ ] 2.4 Add `src/events/playback.ts` with only `playback.track_started` and its D2 description and schemas, `src/events/extension.ts` (`ALL_EVENT_TYPES`, `EVENT_LIMITS`, `MopidyEvents`, `createMopidyEvents`, D6 steps 1-5) and `ServerDeps.events` in `src/server.ts` (D7). Add the three dependency-cruiser changes of design.md D10. Verify with new `src/events/extension.test.ts` and `src/events/playback.test.ts`. Scenarios:
+- [x] 2.4 Add `src/events/playback.ts` with only `playback.track_started` and its D2 description and schemas, `src/events/extension.ts` (`ALL_EVENT_TYPES`, `EVENT_LIMITS`, `MopidyEvents`, `createMopidyEvents`, D6 steps 1-5) and `ServerDeps.events` in `src/server.ts` (D7). Add the three dependency-cruiser changes of design.md D10. Verify with new `src/events/extension.test.ts` and `src/events/playback.test.ts`. Scenarios:
   - extension.test.ts: "Events capability advertised over stdio", "Legacy stdio client is not offered events"
   - playback.test.ts: "Track start delivered with a compact track", polled with the cursor from a first poll
   - new `src/events/delivery.test.ts`: "First poll starts from now", "Poll returns the events since its cursor in order"
