@@ -10,7 +10,7 @@ import { playbackEventTypes } from "./playback.js";
 import { selectEventTypes, type EventType } from "./registry.js";
 
 /** Every event type; filtered per configuration. */
-const ALL_EVENT_TYPES: readonly EventType[] = playbackEventTypes;
+export const ALL_EVENT_TYPES: readonly EventType[] = playbackEventTypes;
 
 /** Bounds of the extension (design.md D9). */
 const EVENT_LIMITS = {

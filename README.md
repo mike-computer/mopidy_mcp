@@ -240,6 +240,24 @@ When Mopidy reports a change, clients that subscribed get `notifications/resourc
 
 </details>
 
+## Events
+
+Clients on MCP protocol revision 2026-07-28, over stdio or Streamable HTTP, can subscribe to Mopidy playback events through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) (`io.modelcontextprotocol/events`, beta). A host can then start an agent turn when a track starts or playback stops, instead of polling `playback_get_status`. 2025-era clients are not offered events.
+
+| Event                    | Toolset    | Arguments                                              | Data                                                               |
+| ------------------------ | ---------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| `playback.track_started` | `playback` | none                                                   | `track`: the started track, as `playback_get_status` returns it.   |
+| `playback.state_changed` | `playback` | optional `newState` (`playing`, `paused` or `stopped`) | `oldState`, `newState`. Not sent for a track change while playing. |
+
+- Event types are offered only when the `playback` toolset is enabled, and they stay available in read-only mode: subscribing never changes Mopidy.
+- **Delivery:** poll (`events/poll`) and push (`events/stream`, with a heartbeat every 30 s by default). Webhooks are not offered.
+- **Missed events:** a client that passes the cursor of its last event gets what it missed from an in-memory buffer of up to 1000 events or 10 minutes per event type. An older cursor, or one from before a server restart, is answered with `truncated: true`.
+- **Mopidy disconnects:** subscriptions stay open, but events that happen while the server is disconnected from Mopidy are lost and not reported. Call `playback_get_status` to read the current state.
+- Mopidy reports a track change while paused as `paused` to `playing`, immediately followed by `playing` to `paused`, together with a `playback.track_started`. Both state changes are delivered.
+- Track names, artists and albums come from the music source and are untrusted text that can try to steer an agent.
+
+**Try it in Claude Code:** MCP events are in public beta there. Start Claude Code with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`, ask which events mopidy-mcp offers, ask Claude to subscribe to one, and approve the permission prompt. See [Subscribe to events from an MCP server](https://code.claude.com/docs/en/mcp.md) for the requirements.
+
 ## Troubleshooting
 
 - **The agent says Mopidy is offline.** Check that Mopidy is running and that `MOPIDY_URL` is right. If Mopidy is on another machine, set `hostname = 0.0.0.0` in its `[http]` section and check the firewall allows port 6680. In Docker, `localhost` is the container itself (see [Docker](#docker)). The server starts anyway and reconnects on its own.
