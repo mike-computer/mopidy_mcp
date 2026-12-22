@@ -3,6 +3,7 @@
 // plus graceful shutdown (design.md D10).
 import type { McpRequestContext } from "@modelcontextprotocol/server";
 import { ConfigError, loadConfig, type Config } from "./config.js";
+import { createMopidyEvents } from "./events/extension.js";
 import { log } from "./log.js";
 import { MopidyClient } from "./mopidy/client.js";
 import { selectResources } from "./resources/registry.js";
@@ -37,8 +38,12 @@ function main(): void {
   const resources = selectResources(ALL_RESOURCES, config);
   const resourceUpdates =
     resources.length > 0 ? new ResourceUpdates(client, resources) : undefined;
+  // One MCP Events extension for the process; only when an event type is
+  // enabled (add-mcp-events design.md D7).
+  const mopidyEvents = createMopidyEvents(client, config);
+  const events = mopidyEvents?.extension;
   const factory = (context: McpRequestContext) =>
-    createServer({ client, config, resourceUpdates }, context);
+    createServer({ client, config, resourceUpdates, events }, context);
   let transport: RunningTransport | undefined;
   let shuttingDown = false;
 
@@ -53,8 +58,10 @@ function main(): void {
       process.exit(0);
     }, SHUTDOWN_DEADLINE_MS).unref();
     try {
-      // First, so no update notification is sent while the transport closes.
+      // First, so no update notification or event is sent while the transport
+      // closes.
       resourceUpdates?.close();
+      mopidyEvents?.close();
       await transport?.close();
       await client.close();
     } catch (error) {

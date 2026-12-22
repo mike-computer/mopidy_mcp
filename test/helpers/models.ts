@@ -101,3 +101,22 @@ export function tlTrack(
 ): TlTrackModel {
   return { __model__: "TlTrack", tlid, track: track(fields) };
 }
+
+/**
+ * A deep copy of `value` with every `__model__` key renamed to `model`, as
+ * Mopidy puts models in event payloads (add-mcp-events design.md E5).
+ */
+export function eventPayload(value: object): Record<string, unknown> {
+  return rename(value) as Record<string, unknown>;
+}
+
+function rename(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(rename);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [
+      key === "__model__" ? "model" : key,
+      rename(field),
+    ]),
+  );
+}

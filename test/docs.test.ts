@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../src/config.js";
+import { ALL_EVENT_TYPES } from "../src/events/extension.js";
 import { ALL_RESOURCES, ALL_TOOLS } from "../src/server.js";
 
 const read = (path: string) =>
@@ -69,6 +70,21 @@ describe("configuration docs", () => {
       .map((cells) => `${cells[1] ?? ""} ${cells[2] ?? ""}`);
     const expected = ALL_RESOURCES.map(
       (resource) => `${resource.uri} ${resource.toolset}`,
+    );
+    expect(rows.sort()).toEqual(expected.sort());
+  });
+  it("README events table lists exactly the registered event types with their toolset", () => {
+    const section =
+      read("README.md").split("## Events")[1]?.split("\n## ")[0] ?? "";
+    const rows = section
+      .split("\n")
+      .filter((line) => line.startsWith("| `playback."))
+      .map((row) =>
+        row.split("|").map((cell) => cell.trim().replaceAll("`", "")),
+      )
+      .map((cells) => `${cells[1] ?? ""} ${cells[2] ?? ""}`);
+    const expected = ALL_EVENT_TYPES.map(
+      (type) => `${type.name} ${type.toolset}`,
     );
     expect(rows.sort()).toEqual(expected.sort());
   });

@@ -3,13 +3,20 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { EventsClientExtension } from "@modelcontextprotocol/client/ext/events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { loadConfig } from "../src/config.js";
+import {
+  createMopidyEvents,
+  type MopidyEvents,
+} from "../src/events/extension.js";
 import { selectResources } from "../src/resources/registry.js";
 import { ResourceUpdates } from "../src/resources/updates.js";
 import { ALL_RESOURCES, createServer } from "../src/server.js";
 import { startHttp, type RunningHttp } from "../src/transports/http.js";
-import { connectClient } from "./helpers/connect.js";
+import { connectClient, connectModernClient } from "./helpers/connect.js";
+import { eventPayload, tlTrack } from "./helpers/models.js";
 import { createFakeClient } from "./helpers/fake-client.js";
 import type { FakeMopidy } from "./helpers/fake-mopidy.js";
 import { collectUpdates } from "./helpers/resource-updates.js";
@@ -62,6 +69,7 @@ describe("Streamable HTTP transport", () => {
   let running: RunningHttp | undefined;
   let stderr: string;
   let resourceUpdates: ResourceUpdates | undefined;
+  let mopidyEvents: MopidyEvents | undefined;
   let fake: FakeMopidy;
 
   beforeEach(() => {
@@ -77,6 +85,8 @@ describe("Streamable HTTP transport", () => {
     running = undefined;
     resourceUpdates?.close();
     resourceUpdates = undefined;
+    mopidyEvents?.close();
+    mopidyEvents = undefined;
     vi.restoreAllMocks();
   });
 
@@ -119,6 +129,30 @@ describe("Streamable HTTP transport", () => {
       resourceUpdates,
     );
     return running;
+  }
+
+  /** An HTTP server with MCP events, wired as src/index.ts does. */
+  async function startWithEvents(): Promise<RunningHttp> {
+    const config = loadConfig(["--transport", "http", "--port", "1"], {});
+    const created = createFakeClient();
+    const { client } = created;
+    fake = created.fake;
+    mopidyEvents = createMopidyEvents(client, config);
+    const deps = { client, config, events: mopidyEvents?.extension };
+    running = await startHttp((context) => createServer(deps, context), {
+      ...config,
+      port: 0,
+    });
+    return running;
+  }
+
+  function modernClient(
+    options: { extensions?: EventsClientExtension[] } = {},
+  ): Client {
+    return new Client(
+      { name: "http-test", version: "0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } }, ...options },
+    );
   }
 
   function httpTransport(port: number): StreamableHTTPClientTransport {
@@ -369,5 +403,110 @@ describe("Streamable HTTP transport", () => {
       (await inMemory.listResources()).resources,
     );
     expect(overHttp.resources).toHaveLength(4);
+  });
+
+  it("Events capability advertised over HTTP", async () => {
+    const { port } = await startWithEvents();
+    const client = modernClient();
+    await client.connect(httpTransport(port));
+    expect(
+      client.getServerCapabilities()?.extensions?.[
+        "io.modelcontextprotocol/events"
+      ],
+    ).toEqual({});
+    await client.close();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Legacy HTTP client is not offered events", async () => {
+    const { port } = await startWithEvents();
+    const client = new Client({ name: "http-test", version: "0" });
+    await client.connect(httpTransport(port));
+    expect(
+      client.getServerCapabilities()?.extensions?.[
+        "io.modelcontextprotocol/events"
+      ],
+    ).toBeUndefined();
+    const error: unknown = await client
+      .request(
+        {
+          method: "events/poll",
+          params: { name: "playback.track_started", cursor: null },
+        },
+        z.looseObject({}),
+      )
+      .then(
+        () => undefined,
+        (rejection: unknown) => rejection,
+      );
+    expect(error).toMatchObject({ code: -32601 });
+    await client.close();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Same event types on both transports", async () => {
+    const { port } = await startWithEvents();
+    const listResult = z.looseObject({ events: z.array(z.unknown()) });
+    const httpClient = modernClient();
+    await httpClient.connect(httpTransport(port));
+    const overHttp = await httpClient.request(
+      { method: "events/list", params: {} },
+      listResult,
+    );
+    await httpClient.close();
+
+    const { client } = createFakeClient();
+    const config = loadConfig([], {});
+    const stdioEvents = createMopidyEvents(client, config);
+    const deps = { client, config, events: stdioEvents?.extension };
+    const stdio = await connectModernClient((context) =>
+      createServer(deps, context),
+    );
+    const overStdio = await stdio.client.request(
+      { method: "events/list", params: {} },
+      listResult,
+    );
+    await stdio.close();
+    stdioEvents?.close();
+    await client.close();
+    expect(overHttp.events).toHaveLength(2);
+    expect(overHttp.events).toEqual(overStdio.events);
+  });
+
+  it("HTTP push subscriber receives a track start", async () => {
+    const { port } = await startWithEvents();
+    const events = new EventsClientExtension();
+    const client = modernClient({ extensions: [events] });
+    await client.connect(httpTransport(port));
+    const subscription = await events.subscribe({
+      name: "playback.track_started",
+      delivery: "push",
+    });
+    expect(subscription.deliveryMode).toBe("push");
+    // subscribe() resolves once notifications/events/active arrived, so the
+    // stream is open before Mopidy emits.
+    const iterator = subscription[Symbol.asyncIterator]();
+    const next = iterator.next();
+    fake.emitEvent(
+      "track_playback_started",
+      eventPayload({
+        tl_track: tlTrack(8, { uri: "file:///music/tone-440.wav" }),
+      }),
+    );
+    let settled = false;
+    void next.then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => {
+      expect(settled).toBe(true);
+    });
+    const occurrence: { data: unknown } | undefined = (await next).value as
+      { data: unknown } | undefined;
+    expect(occurrence?.data).toEqual({
+      track: { tlid: 8, uri: "file:///music/tone-440.wav" },
+    });
+    await subscription.cancel();
+    await client.close();
+    expect(fake.sent).toEqual([]);
   });
 });

@@ -9,7 +9,6 @@ import type {
   ImageModel,
   RefModel,
   TlTrackModel,
-  TrackModel,
 } from "../mopidy/models.js";
 
 export const trackOutput = z.object({
@@ -80,19 +79,39 @@ type AlbumOutput = z.output<typeof albumOutput>;
 type ArtistOutput = z.output<typeof artistOutput>;
 type ImageOutput = z.output<typeof imageOutput>;
 
+/**
+ * The track fields the compact formatter reads. RPC models satisfy it, and so
+ * do parsed Mopidy event payloads, which carry `model` instead of `__model__`.
+ */
+export interface TrackFields {
+  uri: string;
+  name: string | null;
+  artists: readonly { name: string | null }[];
+  album: { name: string | null } | null;
+  length: number | null;
+  date: string | null;
+  track_no: number | null;
+}
+
+/** The tracklist entry fields the compact formatter reads. */
+export interface TlTrackFields {
+  tlid: number;
+  track: TrackFields;
+}
+
 /** Mopidy has a value: not null, not missing, not an empty string. */
 function has<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined && value !== "";
 }
 
 function artistNames(
-  artists: readonly ArtistModel[],
+  artists: readonly { name: string | null }[],
 ): { artists: string[] } | Record<string, never> {
   const names = artists.map((artist) => artist.name).filter(has);
   return names.length > 0 ? { artists: names } : {};
 }
 
-export function formatTrack(track: TrackModel): TrackOutput {
+export function formatTrack(track: TrackFields): TrackOutput {
   return {
     uri: track.uri,
     ...(has(track.name) && { name: track.name }),
@@ -104,7 +123,11 @@ export function formatTrack(track: TrackModel): TrackOutput {
   };
 }
 
-export function formatTlTrack(tlTrack: TlTrackModel): TlTrackOutput {
+// TlTrackModel is assignable to TlTrackFields; naming it too lets callers pass
+// an RPC model literal (with `__model__`) without an excess-property error.
+export function formatTlTrack(
+  tlTrack: TlTrackFields | TlTrackModel,
+): TlTrackOutput {
   return { tlid: tlTrack.tlid, ...formatTrack(tlTrack.track) };
 }
 

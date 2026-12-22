@@ -271,6 +271,8 @@ export interface TlTrackFields { tlid: number; track: TrackFields }
 
 The private helper `artistNames` takes `readonly { name: string | null }[]`. RPC models still satisfy the new types. Behaviour and the tools snapshot are unchanged.
 
+Implementation note (task 2.1): `formatTlTrack` takes `TlTrackFields | TlTrackModel`. Both accept the same values, but naming the model too keeps object literals with `__model__` (as in the existing `format.test.ts` case) free of TypeScript's excess-property error, so existing tests stay unchanged. `formatTrack` takes `TrackFields` as written.
+
 `src/events/playback.ts` parses the event `data` with zod before formatting:
 
 - `tl_track: { tlid: int, track: { uri: string, name, artists, album, length, date, track_no } }`
@@ -333,7 +335,7 @@ export const playbackEventTypes: readonly EventType[]; // [trackStarted, stateCh
 
 // src/events/extension.ts
 export const ALL_EVENT_TYPES: readonly EventType[] = playbackEventTypes;
-export const EVENT_LIMITS = {
+const EVENT_LIMITS = {
   bufferMaxAgeMs: 600_000, bufferMaxEvents: 1000, nextPollMs: 5000,
   heartbeatMs: 30_000, maxSubscriptions: 1024,
 } as const;
@@ -449,7 +451,7 @@ The `ext/events` API is marked experimental: "may change in a minor release". A 
 | `TrackFields`, `TlTrackFields`, widened `formatTrack` / `formatTlTrack` | `src/tools/format.ts` | existing tools, `src/events/playback.ts` |
 | `EventType`, `defineEventType`, `selectEventTypes` | `src/events/registry.ts` | `playback.ts`, `extension.ts` |
 | `playbackEventTypes` | `src/events/playback.ts` | `extension.ts` |
-| `ALL_EVENT_TYPES`, `EVENT_LIMITS`, `MopidyEvents`, `createMopidyEvents` | `src/events/extension.ts` | `src/index.ts`, tests, `test/docs.test.ts` |
+| `ALL_EVENT_TYPES`, `MopidyEvents`, `createMopidyEvents` (`EVENT_LIMITS` stays module-private: nothing outside the file reads it, and knip rejects unused exports) | `src/events/extension.ts` | `src/index.ts`, tests, `test/docs.test.ts` |
 | `ServerDeps.events` | `src/server.ts` | `src/index.ts`, tests |
 | `connectModernClient(factory)`: an `InMemoryTransport` pair, `serveStdio(factory, { transport })` and a `Client` pinned to 2026-07-28; returns `{ client, close() }` | `test/helpers/connect.ts` | event tests (and available to resource tests) |
 | `eventPayload(model)`: deep copy that renames `__model__` to `model`, as Mopidy event payloads do (E5) | `test/helpers/models.ts` | event tests |
