@@ -179,4 +179,27 @@ describe("compact model rendering", () => {
     });
     expect(tlTrackOutput.parse(rendered)).toStrictEqual(rendered);
   });
+
+  it("formatTlTrack accepts a track with only the fields it reads", () => {
+    const rendered = formatTlTrack({
+      tlid: 7,
+      track: {
+        uri: "file:///music/song.mp3",
+        name: "Song",
+        artists: [{ name: "Artist A" }, { name: null }],
+        album: { name: "Album B" },
+        length: null,
+        date: null,
+        track_no: 3,
+      },
+    });
+    expect(rendered).toStrictEqual({
+      tlid: 7,
+      uri: "file:///music/song.mp3",
+      name: "Song",
+      artists: ["Artist A"],
+      album: "Album B",
+      trackNo: 3,
+    });
+  });
 });
