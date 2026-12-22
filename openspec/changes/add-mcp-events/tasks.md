@@ -94,7 +94,7 @@ Rules for every task:
   - "Push stream resumed from a cursor replays missed events": take the `cursor` of the received `notifications/events/event`
 
   Implementation changes are expected to be none. If a test fails, fix the bridge, not the SDK behaviour.
-- [ ] 5.2 Verify fan-out and Mopidy reconnects in `src/events/delivery.test.ts`:
+- [x] 5.2 Verify fan-out and Mopidy reconnects in `src/events/delivery.test.ts`:
   - "Several push subscribers each receive the event": two `connectModernClient` connections sharing one `createMopidyEvents` result
   - "Subscriptions survive a Mopidy reconnect": `fake.goOnline()`, open the stream, `fake.goOffline()`, `fake.goOnline()`, then emit; assert exactly one `active` in total and no `error` or `terminated`
 

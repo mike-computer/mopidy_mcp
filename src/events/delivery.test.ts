@@ -373,3 +373,69 @@ describe("push delivery", () => {
     expect(fake.sent).toEqual([]);
   });
 });
+
+describe("subscribers and Mopidy connection", () => {
+  it("Several push subscribers each receive the event", async () => {
+    const config = loadConfig([], {});
+    const deps = { client: mopidy, config, events: mopidyEvents?.extension };
+    const second = await connectModernClient((context) =>
+      createServer(deps, context),
+    );
+    cleanups.push(() => second.close());
+    const receivedA = collectEventNotifications(connection.client);
+    const receivedB = collectEventNotifications(second.client);
+    const streamA = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    const streamB = openEventStream(second.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(receivedA, "active")).toHaveLength(1);
+      expect(ofMethod(receivedB, "active")).toHaveLength(1);
+    });
+    emitTrackStarted(4);
+    await vi.waitFor(() => {
+      expect(ofMethod(receivedA, "event")).toHaveLength(1);
+      expect(ofMethod(receivedB, "event")).toHaveLength(1);
+    });
+    await settle();
+    expect(ofMethod(receivedA, "event").map(tlidOf)).toEqual([4]);
+    expect(ofMethod(receivedB, "event").map(tlidOf)).toEqual([4]);
+    streamA.cancel();
+    streamB.cancel();
+    await Promise.all([streamA.done, streamB.done]);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Subscriptions survive a Mopidy reconnect", async () => {
+    fake.goOnline();
+    const received = collectEventNotifications(connection.client);
+    const stream = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    fake.goOffline();
+    fake.goOnline();
+    emitTrackStarted(9);
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "event")).toHaveLength(1);
+    });
+    await settle();
+    expect(tlidOf(ofMethod(received, "event")[0])).toBe(9);
+    expect(subscriptionIdOf(ofMethod(received, "event")[0])).toEqual(
+      subscriptionIdOf(ofMethod(received, "active")[0]),
+    );
+    expect(ofMethod(received, "active")).toHaveLength(1);
+    expect(ofMethod(received, "error")).toEqual([]);
+    expect(ofMethod(received, "terminated")).toEqual([]);
+    stream.cancel();
+    await stream.done;
+    expect(fake.sent).toEqual([]);
+  });
+});
