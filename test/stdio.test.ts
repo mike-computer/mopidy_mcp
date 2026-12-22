@@ -1,4 +1,8 @@
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { spawnServer, type SpawnedServer } from "./helpers/spawn-server.js";
 
 describe("stdio transport (spawned process)", () => {
@@ -57,5 +61,43 @@ describe("stdio transport (spawned process)", () => {
       "mopidy://playlists",
       "mopidy://tracklist",
     ]);
+  });
+
+  it("spawned stdio server offers events to 2026-07-28 clients", async () => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ["--import", "tsx", "src/index.ts"],
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      env: {
+        PATH: process.env.PATH ?? "",
+        // Nothing listens there, so Mopidy stays unreachable.
+        MOPIDY_URL: "ws://127.0.0.1:1/mopidy/ws",
+      },
+      stderr: "ignore",
+    });
+    const client = new Client(
+      { name: "spawn-test", version: "0.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(transport);
+    try {
+      expect(
+        client.getServerCapabilities()?.extensions?.[
+          "io.modelcontextprotocol/events"
+        ],
+      ).toEqual({});
+      const { events } = await client.request(
+        { method: "events/list", params: {} },
+        z.looseObject({
+          events: z.array(z.looseObject({ name: z.string() })),
+        }),
+      );
+      expect(events.map((event) => event.name)).toEqual([
+        "playback.track_started",
+        "playback.state_changed",
+      ]);
+    } finally {
+      await client.close();
+    }
   });
 });

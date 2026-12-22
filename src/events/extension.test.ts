@@ -12,7 +12,11 @@ import {
   connectClient,
   connectModernClient,
 } from "../../test/helpers/connect.js";
-import { pollEvents } from "../../test/helpers/events.js";
+import {
+  collectEventNotifications,
+  openEventStream,
+  pollEvents,
+} from "../../test/helpers/events.js";
 import { eventPayload, playlist, tlTrack } from "../../test/helpers/models.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
@@ -329,6 +333,57 @@ describe("Mopidy events", () => {
     });
     expect(tracks.events).toHaveLength(1);
     expect(states.events).toHaveLength(1);
+    await connection.close();
+    expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("shutdown", () => {
+  it("No events after shutdown", async () => {
+    const connection = await connect();
+    const received = collectEventNotifications(connection.client);
+    const stream = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    const events = () =>
+      received.filter(
+        (notification) => notification.method === "notifications/events/event",
+      );
+    const tlidOf = (index: number) =>
+      (events()[index]?.params.data as { track: { tlid: number } }).track.tlid;
+    await vi.waitFor(() => {
+      expect(received.map((n) => n.method)).toContain(
+        "notifications/events/active",
+      );
+    });
+    // Control: the stream delivers a track start emitted before shutdown.
+    fake.emitEvent(
+      "track_playback_started",
+      eventPayload({ tl_track: tlTrack(1, { uri: "file:///music/1.wav" }) }),
+    );
+    await vi.waitFor(() => {
+      expect(events()).toHaveLength(1);
+    });
+    expect(tlidOf(0)).toBe(1);
+
+    mopidyEvents?.close();
+    // Emitted while the transport is still open.
+    fake.emitEvent(
+      "track_playback_started",
+      eventPayload({ tl_track: tlTrack(2, { uri: "file:///music/2.wav" }) }),
+    );
+    // At least as long as the control needed: a round trip on the same
+    // connection, then 50 ms.
+    await connection.client.request(
+      { method: "events/list", params: {} },
+      z.looseObject({}),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(events()).toHaveLength(1);
+
+    stream.cancel();
+    await stream.done;
     await connection.close();
     expect(fake.sent).toEqual([]);
   });
