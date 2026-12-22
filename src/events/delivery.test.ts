@@ -1,7 +1,12 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectModernClient } from "../../test/helpers/connect.js";
-import { pollEvents } from "../../test/helpers/events.js";
+import {
+  collectEventNotifications,
+  type EventNotification,
+  openEventStream,
+  pollEvents,
+} from "../../test/helpers/events.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import { eventPayload, tlTrack } from "../../test/helpers/models.js";
@@ -11,6 +16,7 @@ import { createServer } from "../server.js";
 import { createMopidyEvents, type MopidyEvents } from "./extension.js";
 
 const TRACK_STARTED = "playback.track_started";
+const STATE_CHANGED = "playback.state_changed";
 
 let mopidy: MopidyClient;
 let fake: FakeMopidy;
@@ -203,5 +209,167 @@ describe("cursors", () => {
     expect(held.truncated).toBe(false);
     expect(tlids(held.events)).toEqual([1, 2]);
     expect(next.fake.sent).toEqual([]);
+  });
+});
+
+const SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId";
+
+function subscriptionIdOf(
+  notification: EventNotification | undefined,
+): unknown {
+  return (notification?.params._meta as Record<string, unknown> | undefined)?.[
+    SUBSCRIPTION_ID
+  ];
+}
+
+function ofMethod(
+  received: EventNotification[],
+  suffix: "active" | "event" | "heartbeat" | "error" | "terminated",
+): EventNotification[] {
+  return received.filter(
+    (notification) => notification.method === `notifications/events/${suffix}`,
+  );
+}
+
+function tlidOf(notification: EventNotification | undefined): unknown {
+  return (
+    notification?.params.data as { track?: { tlid?: number } } | undefined
+  )?.track?.tlid;
+}
+
+describe("push delivery", () => {
+  it("Push stream is confirmed before events", async () => {
+    const received = collectEventNotifications(connection.client);
+    const stream = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    emitTrackStarted(3);
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "event")).toHaveLength(1);
+    });
+    const [active, event] = received;
+    expect(active?.method).toBe("notifications/events/active");
+    expect(active?.params.cursor).toEqual(expect.any(String));
+    expect(active?.params.truncated).toBe(false);
+    expect(active?.params.heartbeatMs).toBe(30000);
+    expect(event?.method).toBe("notifications/events/event");
+    expect(tlidOf(event)).toBe(3);
+    expect(event?.params.cursor).toEqual(expect.any(String));
+    expect(subscriptionIdOf(active)).toEqual(expect.anything());
+    expect(subscriptionIdOf(event)).toEqual(subscriptionIdOf(active));
+    stream.cancel();
+    await stream.done;
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Quiet push stream sends heartbeats", async () => {
+    vi.useFakeTimers();
+    const received = collectEventNotifications(connection.client);
+    const stream = openEventStream(connection.client, {
+      name: STATE_CHANGED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(ofMethod(received, "heartbeat")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const heartbeats = ofMethod(received, "heartbeat");
+    expect(heartbeats).toHaveLength(1);
+    expect(heartbeats[0]?.params.cursor).toEqual(expect.any(String));
+    expect(subscriptionIdOf(heartbeats[0])).toEqual(
+      subscriptionIdOf(ofMethod(received, "active")[0]),
+    );
+    stream.cancel();
+    await stream.done;
+    vi.useRealTimers();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Suggested heartbeat interval is clamped to 5 to 30 seconds", async () => {
+    const received = collectEventNotifications(connection.client);
+    const short = openEventStream(connection.client, {
+      name: STATE_CHANGED,
+      cursor: null,
+      heartbeatMs: 100,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    const long = openEventStream(connection.client, {
+      name: STATE_CHANGED,
+      cursor: null,
+      heartbeatMs: 120_000,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(2);
+    });
+    expect(
+      ofMethod(received, "active").map((active) => active.params.heartbeatMs),
+    ).toEqual([5000, 30000]);
+    short.cancel();
+    long.cancel();
+    await Promise.all([short.done, long.done]);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Cancelled push stream receives no further events", async () => {
+    const received = collectEventNotifications(connection.client);
+    const stream = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    stream.cancel();
+    await stream.done;
+    const before = received.length;
+    emitTrackStarted(4);
+    await settle();
+    // A round trip on the same connection: anything sent for the emit before
+    // it would have arrived by now.
+    await pollEvents(connection.client, { name: TRACK_STARTED, cursor: null });
+    expect(received).toHaveLength(before);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Push stream resumed from a cursor replays missed events", async () => {
+    const received = collectEventNotifications(connection.client);
+    const first = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor: null,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "active")).toHaveLength(1);
+    });
+    emitTrackStarted(5);
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "event")).toHaveLength(1);
+    });
+    const cursor = ofMethod(received, "event")[0]?.params.cursor;
+    first.cancel();
+    await first.done;
+    emitTrackStarted(6);
+    await settle();
+    received.length = 0;
+    const resumed = openEventStream(connection.client, {
+      name: TRACK_STARTED,
+      cursor,
+    });
+    await vi.waitFor(() => {
+      expect(ofMethod(received, "event")).toHaveLength(1);
+    });
+    expect(received[0]?.method).toBe("notifications/events/active");
+    expect(received[0]?.params.truncated).toBe(false);
+    expect(tlidOf(ofMethod(received, "event")[0])).toBe(6);
+    resumed.cancel();
+    await resumed.done;
+    expect(fake.sent).toEqual([]);
   });
 });

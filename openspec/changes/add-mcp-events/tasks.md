@@ -86,7 +86,7 @@ Rules for every task:
 
 ## 5. Push delivery
 
-- [ ] 5.1 Verify push over stdio in `src/events/delivery.test.ts`, using `openEventStream` and `collectEventNotifications`:
+- [x] 5.1 Verify push over stdio in `src/events/delivery.test.ts`, using `openEventStream` and `collectEventNotifications`:
   - "Push stream is confirmed before events": `active` precedes `event`, with `heartbeatMs: 30000` and equal `_meta["io.modelcontextprotocol/subscriptionId"]`
   - "Quiet push stream sends heartbeats"
   - "Suggested heartbeat interval is clamped to 5 to 30 seconds": two streams with `heartbeatMs: 100` and `heartbeatMs: 120000`; their `active` notifications carry 5000 and 30000
