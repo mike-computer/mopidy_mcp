@@ -60,6 +60,26 @@ export interface MopidyEvent {
   data: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * The 14 Mopidy 4 core events (add-mopidy-events design.md E4), by their wire
+ * names. `MopidyEvent.name` stays `string`, as future names pass through too.
+ */
+export type MopidyEventName =
+  | "mute_changed"
+  | "options_changed"
+  | "playback_state_changed"
+  | "playlist_changed"
+  | "playlist_deleted"
+  | "playlists_loaded"
+  | "seeked"
+  | "stream_title_changed"
+  | "track_playback_ended"
+  | "track_playback_paused"
+  | "track_playback_resumed"
+  | "track_playback_started"
+  | "tracklist_changed"
+  | "volume_changed";
+
 /** `event:trackPlaybackStarted` (mopidy.js) -> `track_playback_started` (Mopidy). */
 function wireName(eventName: string): string {
   return eventName

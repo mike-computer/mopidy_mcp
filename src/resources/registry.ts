@@ -10,7 +10,7 @@ import {
 import type { z } from "zod";
 import type { Config, Toolset } from "../config.js";
 import { log } from "../log.js";
-import type { MopidyClient } from "../mopidy/client.js";
+import type { MopidyClient, MopidyEventName } from "../mopidy/client.js";
 import { MopidyError } from "../mopidy/errors.js";
 
 /** Dependencies injected into every resource read. */
@@ -18,23 +18,6 @@ export interface ResourceDeps {
   client: MopidyClient;
   config: Config;
 }
-
-/** The 14 Mopidy 4 core events (design.md E4), by their wire names. */
-type MopidyEventName =
-  | "mute_changed"
-  | "options_changed"
-  | "playback_state_changed"
-  | "playlist_changed"
-  | "playlist_deleted"
-  | "playlists_loaded"
-  | "seeked"
-  | "stream_title_changed"
-  | "track_playback_ended"
-  | "track_playback_paused"
-  | "track_playback_resumed"
-  | "track_playback_started"
-  | "tracklist_changed"
-  | "volume_changed";
 
 /** A type-erased state resource, ready to be registered. */
 export interface StateResource {
