@@ -271,6 +271,8 @@ export interface TlTrackFields { tlid: number; track: TrackFields }
 
 The private helper `artistNames` takes `readonly { name: string | null }[]`. RPC models still satisfy the new types. Behaviour and the tools snapshot are unchanged.
 
+Implementation note (task 2.1): `formatTlTrack` takes `TlTrackFields | TlTrackModel`. Both accept the same values, but naming the model too keeps object literals with `__model__` (as in the existing `format.test.ts` case) free of TypeScript's excess-property error, so existing tests stay unchanged. `formatTrack` takes `TrackFields` as written.
+
 `src/events/playback.ts` parses the event `data` with zod before formatting:
 
 - `tl_track: { tlid: int, track: { uri: string, name, artists, album, length, date, track_no } }`
