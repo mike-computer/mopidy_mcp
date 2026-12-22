@@ -48,4 +48,42 @@ const trackStarted = defineEventType({
   }),
 });
 
-export const playbackEventTypes: readonly EventType[] = [trackStarted];
+const playbackState = z.enum(["playing", "paused", "stopped"]);
+
+/** A Mopidy `playback_state_changed` event. */
+const stateChangedData = z.object({
+  old_state: playbackState,
+  new_state: playbackState,
+});
+
+const stateChanged = defineEventType({
+  name: "playback.state_changed",
+  toolset: "playback",
+  source: "playback_state_changed",
+  description:
+    'Mopidy\'s playback state changed between playing, paused and stopped. data has oldState and newState. newState is stopped both after a stop and when playback reaches the end of the tracklist. Moving to another track while playing is not a state change; subscribe to playback.track_started for that. A track change while paused is reported as paused→playing immediately followed by playing→paused. Pass newState to receive only changes to that state, for example { "newState": "stopped" } to react when the music stops. Events that happen while mopidy-mcp is disconnected from Mopidy are not delivered; call playback_get_status to read the current state.',
+  inputSchema: z.strictObject({
+    newState: playbackState
+      .optional()
+      .describe(
+        "Deliver only changes to this state. Omit to receive every state change.",
+      ),
+  }),
+  payloadSchema: z.object({
+    oldState: playbackState.describe("State before the change."),
+    newState: playbackState.describe("State after the change."),
+  }),
+  toPayload: (data) => {
+    const { old_state: oldState, new_state: newState } =
+      stateChangedData.parse(data);
+    // A track change while playing reports playing -> playing (design.md E5).
+    return oldState === newState ? undefined : { oldState, newState };
+  },
+  match: (payload, args) =>
+    args.newState === undefined || args.newState === payload.newState,
+});
+
+export const playbackEventTypes: readonly EventType[] = [
+  trackStarted,
+  stateChanged,
+];

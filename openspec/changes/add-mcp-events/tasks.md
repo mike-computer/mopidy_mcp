@@ -50,7 +50,7 @@ Rules for every task:
 
 ## 3. `playback.state_changed`, listing and errors
 
-- [ ] 3.1 Add `playback.state_changed` to `playbackEventTypes`, with its D2 description, strict `inputSchema`, `payloadSchema`, the old-equals-new skip and `match`. Verify in `src/events/playback.test.ts`:
+- [x] 3.1 Add `playback.state_changed` to `playbackEventTypes`, with its D2 description, strict `inputSchema`, `payloadSchema`, the old-equals-new skip and `match`. Verify in `src/events/playback.test.ts`:
   - "State change delivered"
   - "Track change without a state change is not delivered"
   - "State changes filtered by new state": poll with `arguments: { newState: "stopped" }`, using the cursor from a first poll with the same arguments
