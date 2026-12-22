@@ -3,18 +3,30 @@ import { z } from "zod";
 import { formatTlTrack, tlTrackOutput } from "../tools/format.js";
 import { defineEventType, type EventType } from "./registry.js";
 
-/** `tl_track` of a Mopidy `track_playback_started` event, `model` keys and unused fields ignored. */
+/** A field Mopidy may send as null or leave out; absent becomes null. */
+function nullable<T extends z.ZodType>(schema: T) {
+  return schema.nullish().transform((value) => value ?? null);
+}
+
+/**
+ * `tl_track` of a Mopidy `track_playback_started` event (design.md D3). Every
+ * field except `uri` and `tlid` may be null or absent; `model` keys and the
+ * fields the formatter does not read are ignored.
+ */
 const trackStartedData = z.object({
   tl_track: z.object({
     tlid: z.number().int(),
     track: z.object({
       uri: z.string(),
-      name: z.string().nullable(),
-      artists: z.array(z.object({ name: z.string().nullable() })),
-      album: z.object({ name: z.string().nullable() }).nullable(),
-      length: z.number().nullable(),
-      date: z.string().nullable(),
-      track_no: z.number().nullable(),
+      name: nullable(z.string()),
+      artists: z
+        .array(z.object({ name: nullable(z.string()) }))
+        .nullish()
+        .transform((value) => value ?? []),
+      album: nullable(z.object({ name: nullable(z.string()) })),
+      length: nullable(z.number()),
+      date: nullable(z.string()),
+      track_no: nullable(z.number()),
     }),
   }),
 });

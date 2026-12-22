@@ -40,7 +40,7 @@ Rules for every task:
   - new `src/events/delivery.test.ts`: "First poll starts from now", "Poll returns the events since its cursor in order"
 
   `pnpm depcruise` must pass. Check that the new `events-extension-only-in-events` rule fires by temporarily importing `@modelcontextprotocol/server/ext/events` from `src/server.ts` (then revert).
-- [ ] 2.5 Finish the `track_started` payload handling: the nullish parsing of design.md D3, the malformed-payload log of D6 step 4, and the order-preserving emit chain. Verify in `src/events/playback.test.ts`:
+- [x] 2.5 Finish the `track_started` payload handling: the nullish parsing of design.md D3, the malformed-payload log of D6 step 4, and the order-preserving emit chain. Verify in `src/events/playback.test.ts`:
   - "Track start with artists and album": `artist({ name: "Artist A" })`, `artist({ name: null })`, `album({ name: "Album B" })`
   - "Every track start is a separate event": two emits of the same `tl_track`; distinct `eventId`s, in order
   - "Malformed track start is dropped": spy on `process.stderr.write`; the logged line contains `track_playback_started`

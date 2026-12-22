@@ -2,6 +2,7 @@
 // One process-wide EventsExtension serves every server the factory builds; the
 // SDK keeps it away from 2025-era connections.
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
+import { ZodError } from "zod";
 import type { Config } from "../config.js";
 import { log } from "../log.js";
 import type { MopidyClient } from "../mopidy/client.js";
@@ -50,16 +51,38 @@ export function createMopidyEvents(
     source: type.source,
     toEmit: type.register(extension),
   }));
+  // Emits run one after another, in Mopidy's order: the SDK validates a
+  // payload asynchronously before buffering it (design.md D6, E3).
+  let tail = Promise.resolve();
+  let closed = false;
   const unsubscribe = client.onEvent((event) => {
     for (const { source, toEmit } of bridges) {
       if (source !== event.name) continue;
-      const run = toEmit(event.data);
-      if (run !== undefined) void run();
+      let run: (() => Promise<void>) | undefined;
+      try {
+        run = toEmit(event.data);
+      } catch (error) {
+        if (!(error instanceof ZodError)) throw error;
+        log.error(
+          `Dropped a Mopidy ${event.name} event with an unexpected payload`,
+          error,
+        );
+        continue;
+      }
+      if (run === undefined) continue;
+      const emit = run;
+      tail = tail
+        .then(() => (closed ? undefined : emit()))
+        .catch((error: unknown) => {
+          log.error(`Emitting a Mopidy ${event.name} event failed`, error);
+        });
     }
   });
   return {
     extension,
     close() {
+      if (closed) return;
+      closed = true;
       unsubscribe();
     },
   };

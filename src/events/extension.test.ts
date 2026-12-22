@@ -4,6 +4,7 @@ import {
   connectClient,
   connectModernClient,
 } from "../../test/helpers/connect.js";
+import { pollEvents } from "../../test/helpers/events.js";
 import { createFakeClient } from "../../test/helpers/fake-client.js";
 import type { FakeMopidy } from "../../test/helpers/fake-mopidy.js";
 import { z } from "zod";
@@ -63,6 +64,31 @@ describe("events capability", () => {
     const { tools } = await legacy.listTools();
     expect(tools.length).toBeGreaterThan(0);
     await legacy.close();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("Subscribing while Mopidy is offline succeeds", async () => {
+    const serverDeps = deps();
+    const connection = await connectModernClient((context) =>
+      createServer(serverDeps, context),
+    );
+    // Mopidy never comes online. A request waiting for the connection would
+    // hang here, as fake time never reaches the 5 s connection wait.
+    vi.useFakeTimers();
+    const { events } = await connection.client.request(
+      { method: "events/list", params: {} },
+      z.looseObject({ events: z.array(z.looseObject({ name: z.string() })) }),
+    );
+    expect(events.map((event) => event.name)).toContain(
+      "playback.track_started",
+    );
+    const poll = await pollEvents(connection.client, {
+      name: "playback.track_started",
+      cursor: null,
+    });
+    expect(poll.cursor).toEqual(expect.any(String));
+    vi.useRealTimers();
+    await connection.close();
     expect(fake.sent).toEqual([]);
   });
 });
