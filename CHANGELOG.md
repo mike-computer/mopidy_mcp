@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- MCP Events extension (`io.modelcontextprotocol/events`, beta) for clients on protocol revision 2026-07-28, over stdio and Streamable HTTP. Two event types in the `playback` toolset: `playback.track_started` (the started track, in the same compact shape as the tools) and `playback.state_changed` (`oldState`, `newState`, with an optional `newState` filter). Delivery by poll or push (no webhooks); the last 1000 events or 10 minutes per type are kept for cursors. Built on the official SDK support in `@modelcontextprotocol/server` 2.6.0.
+
+### Changed
+
+- README: per-client setup for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and VS Code, example prompts, Mopidy setup for a remote server, and troubleshooting.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
@@ -26,5 +36,6 @@ First release: an MCP server that lets AI agents control one Mopidy server over 
 - `playlists` toolset: `playlists_list`, `playlists_get`, `playlists_create`, `playlists_add_tracks`, `playlists_remove_tracks`, `playlists_delete`.
 - Distribution: npm package with provenance (`npx mopidy-mcp`), multi-arch Docker image `ghcr.io/mike-computer/mopidy-mcp` (amd64, arm64), and an MCP Registry entry `io.github.mike-computer/mopidy-mcp`.
 
+[0.3.0]: https://github.com/mike-computer/mopidy_mcp/releases/tag/v0.3.0
 [0.2.0]: https://github.com/mike-computer/mopidy_mcp/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mike-computer/mopidy_mcp/releases/tag/v0.1.0
