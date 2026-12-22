@@ -14,7 +14,7 @@ Rules for every task:
 
 ## 1. SDK 2.6.0
 
-- [ ] 1.1 Bump `@modelcontextprotocol/server` to `^2.6.0`, `@modelcontextprotocol/node` to `^2.1.3` and `@modelcontextprotocol/client` (dev) to `^2.6.0` with `pnpm add`. This is groundwork, with no spec scenario and no behaviour change. Verify:
+- [x] 1.1 Bump `@modelcontextprotocol/server` to `^2.6.0`, `@modelcontextprotocol/node` to `^2.1.3` and `@modelcontextprotocol/client` (dev) to `^2.6.0` with `pnpm add`. This is groundwork, with no spec scenario and no behaviour change. Verify:
   - every API listed in design.md E3 against the installed `node_modules/@modelcontextprotocol/server/dist/ext/events/*.d.mts` and `client/dist/ext/events/*.d.mts`: `EventsExtension` options, `registerEvent` with `emitOnly`, `match`, `EmitOnlyEventHandle.emit`, `EventsClientExtension.subscribe`. If anything differs, stop and update design.md before task 2.1.
   - `pnpm check` passes with no source change, and both snapshot tests pass without `-u`
   - `pnpm test:integration` is not needed here
