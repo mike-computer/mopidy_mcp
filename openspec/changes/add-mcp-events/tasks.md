@@ -100,7 +100,7 @@ Rules for every task:
 
 ## 6. Streamable HTTP and process wiring
 
-- [ ] 6.1 Verify the HTTP transport in `test/http.test.ts`, using a `startHttp` server whose factory passes `events: createMopidyEvents(client, config)?.extension`:
+- [x] 6.1 Verify the HTTP transport in `test/http.test.ts`, using a `startHttp` server whose factory passes `events: createMopidyEvents(client, config)?.extension`:
   - "Events capability advertised over HTTP": a pinned client
   - "Legacy HTTP client is not offered events": the default client; `events/poll` via `client.request(...)` rejects with -32601
   - "Same event types on both transports": compare `events/list` over HTTP with `connectModernClient`
